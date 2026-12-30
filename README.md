@@ -1,0 +1,90 @@
+# TrackAndShare — initial PWA testing starter
+
+Brand: **TrackAndShare** · **Track. Share. Settle.** · **Created by San**
+
+## What this starter contains
+- Installable PWA shell for Android and iOS (manifest, service worker, app icons).
+- Responsive first-test UI for private family expenses, shared events, per-event reminder preferences, and print-to-PDF reports.
+- Browser-local sample data so the interface can be tested before connecting a real backend.
+- Google Apps Script workbook provisioner and event reminder scheduler template.
+
+## Important status
+This is an **initial UI/testing starter, not a production-ready multi-user financial service**. The browser demo saves data only in the current browser's localStorage. It does not yet authenticate users, synchronize Google Sheets, generate real invitation links, send emails from the UI, or enforce server-side access control. Do not enter real financial or personal data yet.
+
+The Apps Script file creates the proposed Sheets tabs and an hourly reminder trigger. The reminder sender expects correctly populated EventParticipants, EventExpenses, EventSplits, EventPayments and ReminderSettings rows. The PWA-to-backend API and trusted Google sign-in are the next implementation milestone before real family use.
+
+## First UI test (no Google setup)
+1. Unzip the package.
+2. Deploy the folder to an HTTPS static host (Cloudflare Pages, Firebase Hosting, or GitHub Pages).
+3. Open the HTTPS link on Android Chrome or iPhone Safari.
+4. Add the app to the home screen.
+5. Add personal expenses, create an event, configure its reminder options, and add event expenses.
+6. Open Reports and choose **Export / Print PDF**; select Save as PDF in the browser print dialog.
+
+For a quick desktop-only preview, run a local static server from this folder, e.g. `python -m http.server 8000`, then open `http://localhost:8000`. Service workers require HTTPS or localhost.
+
+## Google Sheets preparation (backend template)
+1. Create a dedicated Google Spreadsheet for TrackAndShare.
+2. Open **Extensions → Apps Script**.
+3. Replace the editor contents with `apps-script/Code.gs`.
+4. Save, select `setupTrackAndShare`, and Run.
+5. Approve the requested Google Sheets and email permissions.
+6. Check that the workbook tabs have been created.
+7. In Apps Script Project Settings, set the project time zone to the event's operating time zone (e.g. Europe/Vienna) if that is your default.
+
+The hourly trigger checks each event's own reminder settings. Daily and weekly schedules are evaluated using the event time zone; the reminder log prevents repeated sends within a cycle. Gmail/MailApp quotas and sender identity apply. Test with addresses you control before inviting anyone.
+
+## Before production launch
+The next build must add and test:
+- Google Sign-In / verified account identity and family ownership.
+- Server-side API connecting PWA actions to the spreadsheet.
+- Invitation code generation, expiry, acceptance and access checks.
+- Separate personal/event data authorization on every read/write.
+- Robust multi-family, multi-currency allocation, refunds, partial payments and settlement rounding.
+- Receipt upload to private Drive storage and OCR review flow.
+- Reminder preferences UI connected to ReminderSettings; debtor-only email and admin statement.
+- Audit log, backups, rate limits, concurrency protection and recovery handling.
+
+Never put Google service-account credentials, OAuth client secrets or spreadsheet edit credentials in frontend JavaScript. Share the spreadsheet only with the backend identity once the final server integration is selected.
+
+## v1.1 currency preference update
+- EUR is the initial personal default currency.
+- Each user can change their preferred personal default currency in Settings.
+- Each newly created shared event can select its own reporting currency.
+- The Currency Converter can fetch a current provider-published rate while online, cache the last successful rate in this browser, and use a manually entered rate when needed.
+- Cached rates are labelled with their retrieval/reference date; manual rates are labelled as user supplied and are not independently verified.
+- The converter is currently a testing utility. It does **not yet** convert expense records, freeze conversion snapshots into expense rows, or feed converted values into settlement calculations. Do not mix currencies in test events and rely on the current settlement figures.
+
+## Safer deployment and test sequence
+
+### A. Keep the first UI test isolated
+1. Unzip the package and keep the folder `trackandshare_v1` intact.
+2. Publish only this folder to a private/unlisted test site or a test GitHub Pages repository. GitHub Pages sites are publicly reachable; do not put real personal, receipt, or financial data in this browser-only demo.
+3. Open the HTTPS address on a desktop first. Then test Android Chrome and iPhone Safari installation.
+4. Use invented family names, test email addresses you control, and sample amounts only.
+5. Test personal expense entry, event creation, reminder preference controls, report printing, default currency preference, event reporting currency, online rate refresh, offline cached rate, and manual rate entry.
+6. To test offline currency behaviour: refresh a rate while online; then enable airplane mode and refresh again. The app should show the cached timestamp and an outdated/cached warning. If no rate has ever been cached for that pair, it must ask for a manual rate rather than invent one.
+7. Clear site data only after exporting/recording any test observations; this demo stores data in that browser's localStorage.
+
+### B. Keep the database separate from your personal Google account
+1. Create a dedicated Google account for the TrackAndShare service (or a dedicated managed Workspace account). Do not use your personal Google Drive as the application data owner.
+2. Sign in to that dedicated account and create a new, private spreadsheet named `TrackAndShare-Test-Database`.
+3. Keep spreadsheet sharing restricted. Do not enable “Anyone with the link”. Do not share it with participating families.
+4. Use a separate test Apps Script project and test spreadsheet. The provided `apps-script/Code.gs` provisions the proposed tabs and reminder trigger only; it is a template, not the completed authenticated API.
+5. Do not deploy an unauthenticated Apps Script web app or expose a spreadsheet ID, edit URL, OAuth secret, API key, or service credential in `app.js` or any browser file.
+6. Do not connect real users until a backend has been implemented with verified sign-in, server-side family/event authorization on every read and write, input validation, concurrency protection, audit logging, backups, and tested invitation expiry/acceptance.
+
+### C. Production gate — must pass before real data
+- [ ] Verified account sign-in and account recovery.
+- [ ] Personal records can only be read/written by their owning family.
+- [ ] Event records can only be read/written by accepted participants with the correct role.
+- [ ] Invitation codes are random, hashed at rest, expiring, single-use or safely revocable, and bound to the intended event.
+- [ ] Event splits support any number of families and per-expense overrides; percentages validate to 100%.
+- [ ] Currency conversion snapshots are stored per expense (original amount/currency, reporting amount/currency, exact rate, source, timestamp, and manual/cached/online status).
+- [ ] Settlements use integer minor units or decimal-safe arithmetic; rounding remainder is assigned deterministically; partial payments/refunds are tested.
+- [ ] No settlement combines currencies without a recorded conversion into the event reporting currency.
+- [ ] Debtor reminder emails contain only that debtor's balance; administrator email contains the full event summary; duplicate reminders are prevented.
+- [ ] Private receipt storage, deletion/retention policy, export, backup and restore are tested.
+- [ ] Security review and privacy notice are completed.
+
+**Do not describe this starter as production-ready.** The current PWA is a local-browser UI test. Google Sheets sync, authentication, secure invitations, live reminder delivery and transaction-grade multi-currency settlement are not connected yet.
