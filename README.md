@@ -109,3 +109,21 @@ Never put Google service-account credentials, OAuth client secrets or spreadshee
 8. Switch to Person 2; confirm Create event and invitation controls are available.
 9. Transfer responsibility to Person 3 and repeat the checks. The history should show both transfers.
 10. Refresh the page and confirm the demo role and history persist in the same browser.
+
+
+## Member-based personal expenses and reports (feature branch)
+- The family administrator can set the family display name. Personal expense payers are selected from the current registered family-member list; free-text payer entry is removed.
+- New personal expense rows store the payer's member ID. Reports display the current family/member identity as `FamilyName/MemberName`, for example `Family1/San`.
+- Older sample expenses that only had a free-text payer are preserved and labelled as legacy/unassigned rather than silently attributing them to a member.
+- Personal reports include category and member pie charts, member totals, and a month-filtered detailed expense table. Currency selection keeps different currencies separate; no mixed-currency totals are invented.
+- The existing shared-event reporting panel and expense-history table remain in place. Personal expenses remain separate from shared events.
+
+### Member-based payer/report test
+1. Open Family & members as the current administrator and set the family name to `Family1`.
+2. Add a test member named `Sankasank` and another test member if needed.
+3. Open My expenses → Add expense. Confirm Paid by is a dropdown containing only `Family1/San`, `Family1/Sankasank`, and the other registered family members.
+4. Add sample expenses under different members and categories. Confirm free text cannot be entered as the payer.
+5. Check Expense history: Paid by must show the family/member label.
+6. Open Reports. Check category pie, member pie, member totals, and detailed expense rows.
+7. Change the reporting currency and month filters. Confirm the detailed report follows the filters and currencies are not added together.
+8. Rename the family and confirm new reports use the updated family/member label; historical payer IDs remain attached to the same member.
