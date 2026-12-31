@@ -88,3 +88,24 @@ Never put Google service-account credentials, OAuth client secrets or spreadshee
 - [ ] Security review and privacy notice are completed.
 
 **Do not describe this starter as production-ready.** The current PWA is a local-browser UI test. Google Sheets sync, authentication, secure invitations, live reminder delivery and transaction-grade multi-currency settlement are not connected yet.
+
+
+## Family administrator and membership UI prototype (feature branch)
+- The Family & members screen models a single family administrator, normal members, administrator succession, a local demo invitation token, and a test-profile switcher.
+- Only the current administrator sees family administration controls and the Create event button. The event creation handler also checks the current demo role.
+- Administrator transfer records a local history entry and immediately changes the role shown in this browser.
+- The test-profile switcher is deliberately a simulation. The family list, invitation token, role changes and events remain in this browser's localStorage; they are not shared across browsers or devices.
+- The generated invitation URL is a demo token only. It does not allow a second person to securely join. Do not send it to real family members.
+- Production completion still requires verified sign-in plus a server-side API/database. The backend must enforce the same authorization on every event-create, invitation-create/send, membership-change and admin-transfer request. Frontend visibility is not a security boundary.
+
+### Family administrator UI test
+1. Open Family & members. The initial test profile should be San (Administrator).
+2. Add Person 2 and Person 3 using test-only email addresses.
+3. As San, create a demo invitation token and confirm it is labelled demo-only.
+4. Switch the test profile to Person 2. Confirm administrator tools and Create event are hidden.
+5. Try opening the event dialog through the UI; the non-admin guard must block it.
+6. Switch back to San and transfer administrator rights to Person 2.
+7. Confirm San is now a member and Person 2 is the only administrator.
+8. Switch to Person 2; confirm Create event and invitation controls are available.
+9. Transfer responsibility to Person 3 and repeat the checks. The history should show both transfers.
+10. Refresh the page and confirm the demo role and history persist in the same browser.
