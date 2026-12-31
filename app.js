@@ -79,6 +79,25 @@ function renderFamily(){
 }
 
 function eventTotals(e){const paid={};e.expenses.forEach(x=>paid[x.paidBy]=(paid[x.paidBy]||0)+Number(x.amount));const total=e.expenses.reduce((s,x)=>s+Number(x.amount),0);const pct=e.share/100;const families=e.families;const allocation={};families.forEach((f,i)=>allocation[f]=total*(i===0?pct:1-pct));return {paid,total,allocation,net:Object.fromEntries(families.map(f=>[f,(paid[f]||0)-(allocation[f]||0)]))}}
+function pieSvgMarkup(entries,total,palette,label){
+ const cx=90,cy=90,r=80;
+ let angle=-Math.PI/2;
+ const paths=entries.map(([name,value],i)=>{
+  const fraction=value/total;
+  const next=angle+fraction*Math.PI*2;
+  let d;
+  if(fraction>=0.999999)d='M '+cx+' '+(cy-r)+' A '+r+' '+r+' 0 1 1 '+cx+' '+(cy+r)+' A '+r+' '+r+' 0 1 1 '+cx+' '+(cy-r)+' Z';
+  else{
+   const x1=cx+r*Math.cos(angle),y1=cy+r*Math.sin(angle);
+   const x2=cx+r*Math.cos(next),y2=cy+r*Math.sin(next);
+   const large=fraction>0.5?1:0;
+   d='M '+cx+' '+cy+' L '+x1.toFixed(3)+' '+y1.toFixed(3)+' A '+r+' '+r+' 0 '+large+' 1 '+x2.toFixed(3)+' '+y2.toFixed(3)+' Z';
+  }
+  angle=next;
+  return '<path d="'+d+'" fill="'+palette[i%palette.length]+'" stroke="#fff" stroke-width="1.5"><title>'+esc(name)+': '+(fraction*100).toFixed(1)+'%</title></path>';
+ }).join('');
+ return '<svg class="pie-disc" viewBox="0 0 180 180" role="img" aria-label="'+esc(label)+'" xmlns="http://www.w3.org/2000/svg">'+paths+'</svg>';
+}
 function render(){
  const ptotal=state.personal.reduce((s,x)=>s+Number(x.amount),0);
  $('homePersonal').textContent=money(ptotal);
@@ -112,7 +131,7 @@ function render(){
   if(selectedCurrency==='ALL'&&currencies.length>1){target.innerHTML='<p class="hint">Select one currency to compare category or member shares accurately. Different currencies are not added together.</p>';return}
   let cursor=0;const palette=['#1769aa','#18a078','#e6a23c','#8b6bc8','#d66b75','#4d9ca8','#8a9b45','#d18a52'];
   const stops=entries.map(([name,value],i)=>{const from=cursor;cursor+=value/total*100;return palette[i%palette.length]+' '+from.toFixed(2)+'% '+cursor.toFixed(2)+'%'}).join(',');
-  target.innerHTML='<div class="pie-disc" role="img" aria-label="Pie chart showing '+entries.map(([n,v])=>esc(n)+' '+(v/total*100).toFixed(1)+' percent').join(', ')+'" style="background:conic-gradient('+stops+')"></div><div class="pie-legend">'+entries.map(([name,value],i)=>'<div class="legend-row"><span class="legend-swatch" style="background:'+palette[i%palette.length]+'"></span><span class="legend-name">'+esc(name)+'</span><strong>'+money(value,currency)+'</strong><small>'+(value/total*100).toFixed(1)+'%</small></div>').join('')+'</div>';
+  target.innerHTML=pieSvgMarkup(entries,total,palette,'Pie chart showing '+entries.map(([n,v])=>n+' '+(v/total*100).toFixed(1)+' percent').join(', '))+'<div class="pie-legend">'+entries.map(([name,value],i)=>'<div class="legend-row"><span class="legend-swatch" style="background:'+palette[i%palette.length]+'"></span><span class="legend-name">'+esc(name)+'</span><strong>'+money(value,currency)+'</strong><small>'+(value/total*100).toFixed(1)+'%</small></div>').join('')+'</div>';
  };
  pie('categoryPie',categoryTotals,selectedCurrency==='ALL'?(currencies[0]||'EUR'):selectedCurrency);
  pie('memberPie',memberTotals,selectedCurrency==='ALL'?(currencies[0]||'EUR'):selectedCurrency);
@@ -139,7 +158,7 @@ function render(){
   if(chosenSharedCurrency==='ALL'&&sharedCurrencies.length>1){target.innerHTML='<p class="hint">Select one currency to compare these amounts.</p>';return}
   const colors=['#1769aa','#18a078','#e6a23c','#8b6bc8','#d66b75','#4d9ca8','#8a9b45','#d18a52'];let cursor=0;
   const stops=entries.map(([n,v],i)=>{const from=cursor;cursor+=v/total*100;return colors[i%colors.length]+' '+from.toFixed(2)+'% '+cursor.toFixed(2)+'%'}).join(',');
-  target.innerHTML='<div class="pie-disc" role="img" aria-label="Shared expense chart" style="background:conic-gradient('+stops+')"></div><div class="pie-legend">'+entries.map(([n,v],i)=>'<div class="legend-row"><span class="legend-swatch" style="background:'+colors[i%colors.length]+'"></span><span class="legend-name">'+esc(n)+'</span><strong>'+money(v,currency)+'</strong><small>'+(v/total*100).toFixed(1)+'%</small></div>').join('')+'</div>';
+  target.innerHTML=pieSvgMarkup(entries,total,colors,'Shared expense chart: '+entries.map(([n,v])=>n+' '+(v/total*100).toFixed(1)+' percent').join(', '))+'<div class="pie-legend">'+entries.map(([n,v],i)=>'<div class="legend-row"><span class="legend-swatch" style="background:'+colors[i%colors.length]+'"></span><span class="legend-name">'+esc(n)+'</span><strong>'+money(v,currency)+'</strong><small>'+(v/total*100).toFixed(1)+'%</small></div>').join('')+'</div>';
  };
  renderSharedPie('sharedCategoryPie',sharedCategoryTotals,chosenSharedCurrency==='ALL'?(sharedCurrencies[0]||'EUR'):chosenSharedCurrency);
  renderSharedPie('sharedFamilyPie',sharedFamilyTotals,chosenSharedCurrency==='ALL'?(sharedCurrencies[0]||'EUR'):chosenSharedCurrency);
