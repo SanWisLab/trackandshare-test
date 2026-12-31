@@ -12,6 +12,13 @@ state.family.adminUserId=state.family.adminUserId||state.family.members[0].id;
 state.family.currentUserId=state.family.currentUserId||state.family.adminUserId;
 state.family.transferHistory=state.family.transferHistory||[];
 state.family.invitations=state.family.invitations||[];
+state.personal=Array.isArray(state.personal)?state.personal:[];
+state.personal.forEach(expense=>{
+ if(expense.paidByMemberId||!expense.paidBy)return;
+ const legacyName=String(expense.paidBy).split('/').pop().trim().toLowerCase();
+ const matchedMember=state.family.members.find(member=>String(member.name||'').trim().toLowerCase()===legacyName);
+ if(matchedMember)expense.paidByMemberId=matchedMember.id;
+});
 if(!state.family.members.some(m=>m.id===state.family.adminUserId))state.family.adminUserId=state.family.members[0].id;
 if(!state.family.members.some(m=>m.id===state.family.currentUserId))state.family.currentUserId=state.family.adminUserId;
 const currentMember=()=>state.family.members.find(m=>m.id===state.family.currentUserId)||state.family.members[0];
