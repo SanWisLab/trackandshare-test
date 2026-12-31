@@ -72,3 +72,28 @@ svg.pie-disc path{opacity:1;visibility:visible}
  #reports svg.pie-disc{display:block!important;visibility:visible!important;width:150px!important;height:150px!important;min-width:150px!important;max-width:150px!important;flex:0 0 150px!important;overflow:visible!important}
  #reports svg.pie-disc path{opacity:1!important;visibility:visible!important}
 }
+
+/* Reliable report-only print mode: do not depend on SPA active-tab state */
+@media print{
+ body.printing-report{background:#fff!important}
+ body.printing-report .topbar,
+ body.printing-report .tabs,
+ body.printing-report footer,
+ body.printing-report #printReport{display:none!important}
+ body.printing-report main{display:block!important;width:100%!important;max-width:none!important;margin:0!important;padding:0!important}
+ body.printing-report main>.view:not(#reports){display:none!important}
+ body.printing-report #reports,
+ body.printing-report #reports.view,
+ body.printing-report #reports.view.active{display:block!important;visibility:visible!important;height:auto!important;overflow:visible!important}
+ body.printing-report #reports *{visibility:visible!important}
+ body.printing-report #reports>.panel{display:block!important;visibility:visible!important;height:auto!important;overflow:visible!important;opacity:1!important;break-inside:auto!important}
+ body.printing-report #reports .report-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ body.printing-report #reports .report-chart-card{display:block!important;visibility:visible!important;overflow:visible!important;break-inside:avoid!important}
+ body.printing-report #reports .pie-layout{display:flex!important;visibility:visible!important;min-height:170px!important;overflow:visible!important}
+ body.printing-report #reports .table-wrap{display:block!important;overflow:visible!important}
+ body.printing-report #reports table{display:table!important;width:100%!important}
+ body.printing-report #reports thead{display:table-header-group!important}
+ body.printing-report #reports tbody{display:table-row-group!important}
+ body.printing-report #reports tr{display:table-row!important}
+ body.printing-report #reports th,body.printing-report #reports td{display:table-cell!important}
+}

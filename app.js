@@ -197,7 +197,13 @@ $('reportFrom').onchange=()=>render();
 $('reportTo').onchange=()=>render();
 $('clearReportDates').onclick=()=>{$('reportFrom').value='';$('reportTo').value='';render()};
 $('reportMonth').onchange=()=>render();
-$('printReport').onclick=()=>window.print();
+$('printReport').onclick=()=>{
+ document.body.classList.add('printing-report');
+ const cleanup=()=>document.body.classList.remove('printing-report');
+ window.addEventListener('afterprint',cleanup,{once:true});
+ window.print();
+ setTimeout(cleanup,1500);
+};
 let deferredPrompt;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('installBtn').hidden=false});$('installBtn').onclick=async()=>{if(deferredPrompt){deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$('installBtn').hidden=true}else alert('On iPhone: open in Safari, tap Share, then Add to Home Screen.');};
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(console.error));
 
