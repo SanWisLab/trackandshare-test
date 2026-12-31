@@ -12,6 +12,13 @@ state.family.adminUserId=state.family.adminUserId||state.family.members[0].id;
 state.family.currentUserId=state.family.currentUserId||state.family.adminUserId;
 state.family.transferHistory=state.family.transferHistory||[];
 state.family.invitations=state.family.invitations||[];
+state.personal=Array.isArray(state.personal)?state.personal:[];
+state.personal.forEach(expense=>{
+ if(expense.paidByMemberId||!expense.paidBy)return;
+ const legacyName=String(expense.paidBy).split('/').pop().trim().toLowerCase();
+ const matchedMember=state.family.members.find(member=>String(member.name||'').trim().toLowerCase()===legacyName);
+ if(matchedMember)expense.paidByMemberId=matchedMember.id;
+});
 if(!state.family.members.some(m=>m.id===state.family.adminUserId))state.family.adminUserId=state.family.members[0].id;
 if(!state.family.members.some(m=>m.id===state.family.currentUserId))state.family.currentUserId=state.family.adminUserId;
 const currentMember=()=>state.family.members.find(m=>m.id===state.family.currentUserId)||state.family.members[0];
@@ -25,8 +32,16 @@ const $=id=>document.getElementById(id);
 function show(view){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===view));document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view===view));}
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>show(b.dataset.view));
 
+function memberDisplayName(member){return (state.family.name||'Family')+'/'+member.name}
+function payerDisplayName(expense){
+ const member=state.family.members.find(m=>m.id===expense.paidByMemberId);
+ if(member)return memberDisplayName(member);
+ const legacy=String(expense.paidBy||'').trim();
+ return legacy?'Unassigned (legacy: '+legacy+')':'Unassigned';
+}
 function renderFamily(){
  const admin=isFamilyAdmin(),me=currentMember();
+ $('familyNameInput').value=state.family.name||'';
  $('familyTitle').textContent=state.family.name||'My Family';
  $('currentRole').textContent=admin?'Family administrator':'Family member';
  $('currentRole').classList.toggle('admin-role',admin);
@@ -44,20 +59,69 @@ function renderFamily(){
 }
 
 function eventTotals(e){const paid={};e.expenses.forEach(x=>paid[x.paidBy]=(paid[x.paidBy]||0)+Number(x.amount));const total=e.expenses.reduce((s,x)=>s+Number(x.amount),0);const pct=e.share/100;const families=e.families;const allocation={};families.forEach((f,i)=>allocation[f]=total*(i===0?pct:1-pct));return {paid,total,allocation,net:Object.fromEntries(families.map(f=>[f,(paid[f]||0)-(allocation[f]||0)]))}}
-function render(){const ptotal=state.personal.reduce((s,x)=>s+Number(x.amount),0);$('homePersonal').textContent=money(ptotal);$('personalTotal').textContent=money(ptotal);$('personalCount').textContent=state.personal.length;$('homeEvents').textContent=state.events.length;$('homeBalance').textContent=money(state.events.reduce((s,e)=>s+Object.values(eventTotals(e).net).reduce((a,b)=>a+b,0),0));$('personalRows').innerHTML=state.personal.map(x=>`<tr><td>${x.date}</td><td>${esc(x.description)}</td><td>${esc(x.category)}</td><td>${esc(x.paidBy)}</td><td class="num">${money(x.amount,x.currency)}</td></tr>`).join('')||'<tr><td colspan="5">No personal expenses yet.</td></tr>';$('eventList').innerHTML=state.events.map(e=>`<article class="event-card"><h3>${esc(e.name)}</h3><p>${e.date} · ${e.families.length} families · ${e.expenses.length} expenses</p><strong>${money(eventTotals(e).total)}</strong><p>Payment reminders: ${e.reminders.enabled?'On · '+e.reminders.frequency:'Off'}</p><button class="secondary" data-event="${e.id}">Open event</button></article>`).join('')||'<div class="panel">No shared events yet. Create one when you are ready to share expenses.</div>';$('reportPersonal').textContent=money(ptotal);const cats={};state.personal.forEach(x=>cats[x.category]=(cats[x.category]||0)+Number(x.amount));const max=Math.max(1,...Object.values(cats));$('categoryBars').innerHTML=Object.entries(cats).map(([k,v])=>`<div class="bar-row"><span>${esc(k)}</span><div class="bar-track"><div class="bar-fill" style="width:${v/max*100}%"></div></div><b>${money(v)}</b></div>`).join('')||'<p class="hint">Add expenses to see category totals.</p>';$('eventReportRows').innerHTML=state.events.flatMap(e=>{const t=eventTotals(e);return e.families.map(f=>`<tr><td>${esc(e.name)}</td><td>${esc(f)}</td><td>${money(t.paid[f]||0)}</td><td>${money(t.allocation[f]||0)}</td><td>${money(t.net[f]||0)}</td></tr>`)}).join('')||'<tr><td colspan="5">No event data yet.</td></tr>';document.querySelectorAll('[data-event]').forEach(b=>b.onclick=()=>openEvent(b.dataset.event));renderFamily()}
+function render(){
+ const ptotal=state.personal.reduce((s,x)=>s+Number(x.amount),0);
+ $('homePersonal').textContent=money(ptotal);
+ $('personalTotal').textContent=money(ptotal);
+ $('personalCount').textContent=state.personal.length;
+ $('homeEvents').textContent=state.events.length;
+ $('homeBalance').textContent=money(state.events.reduce((s,e)=>s+Object.values(eventTotals(e).net).reduce((a,b)=>a+b,0),0));
+ $('personalRows').innerHTML=state.personal.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.description)}</td><td>${esc(x.category)}</td><td>${esc(payerDisplayName(x))}</td><td class="num">${money(x.amount,x.currency)}</td></tr>`).join('')||'<tr><td colspan="5">No personal expenses yet.</td></tr>';
+ $('eventList').innerHTML=state.events.map(e=>`<article class="event-card"><h3>${esc(e.name)}</h3><p>${e.date} · ${e.families.length} families · ${e.expenses.length} expenses</p><strong>${money(eventTotals(e).total)}</strong><p>Payment reminders: ${e.reminders.enabled?'On · '+e.reminders.frequency:'Off'}</p><button class="secondary" data-event="${e.id}">Open event</button></article>`).join('')||'<div class="panel">No shared events yet. Create one when you are ready to share expenses.</div>';
+ $('reportPersonal').textContent=money(ptotal);
+ const currencySelect=$('reportCurrency'),currencies=[...new Set(state.personal.map(x=>x.currency||state.preferences.defaultCurrency||'EUR'))].sort();
+ const oldCurrency=currencySelect.value;
+ currencySelect.innerHTML='<option value="ALL">All currencies</option>'+currencies.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
+ currencySelect.value=currencies.includes(oldCurrency)?oldCurrency:(currencies.includes(state.preferences.defaultCurrency)?state.preferences.defaultCurrency:(currencies[0]||'ALL'));
+ const selectedCurrency=currencySelect.value;
+ const currencyExpenses=selectedCurrency==='ALL'?state.personal:state.personal.filter(x=>(x.currency||state.preferences.defaultCurrency||'EUR')===selectedCurrency);
+ const totalForCurrency=currencyExpenses.reduce((s,x)=>s+Number(x.amount),0);
+ $('reportPersonal').textContent=selectedCurrency==='ALL'?currencies.map(c=>money(state.personal.filter(x=>(x.currency||state.preferences.defaultCurrency||'EUR')===c).reduce((s,x)=>s+Number(x.amount),0),c)).join('  ·  ')||money(0):money(totalForCurrency,selectedCurrency);
+ const categoryTotals={},memberTotals={};
+ currencyExpenses.forEach(x=>{
+  const cat=x.category||'Other';categoryTotals[cat]=(categoryTotals[cat]||0)+Number(x.amount);
+  const payer=payerDisplayName(x);memberTotals[payer]=(memberTotals[payer]||0)+Number(x.amount);
+ });
+ const pie=(targetId,totals,currency)=>{
+  const entries=Object.entries(totals).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
+  const total=entries.reduce((s,[,v])=>s+v,0);
+  const target=$(targetId);
+  if(!entries.length){target.innerHTML='<p class="hint">No expenses available for this chart.</p>';return}
+  if(selectedCurrency==='ALL'&&currencies.length>1){target.innerHTML='<p class="hint">Select one currency to compare category or member shares accurately. Different currencies are not added together.</p>';return}
+  let cursor=0;const palette=['#1769aa','#18a078','#e6a23c','#8b6bc8','#d66b75','#4d9ca8','#8a9b45','#d18a52'];
+  const stops=entries.map(([name,value],i)=>{const from=cursor;cursor+=value/total*100;return palette[i%palette.length]+' '+from.toFixed(2)+'% '+cursor.toFixed(2)+'%'}).join(',');
+  target.innerHTML='<div class="pie-disc" role="img" aria-label="Pie chart showing '+entries.map(([n,v])=>esc(n)+' '+(v/total*100).toFixed(1)+' percent').join(', ')+'" style="background:conic-gradient('+stops+')"></div><div class="pie-legend">'+entries.map(([name,value],i)=>'<div class="legend-row"><span class="legend-swatch" style="background:'+palette[i%palette.length]+'"></span><span class="legend-name">'+esc(name)+'</span><strong>'+money(value,currency)+'</strong><small>'+(value/total*100).toFixed(1)+'%</small></div>').join('')+'</div>';
+ };
+ pie('categoryPie',categoryTotals,selectedCurrency==='ALL'?(currencies[0]||'EUR'):selectedCurrency);
+ pie('memberPie',memberTotals,selectedCurrency==='ALL'?(currencies[0]||'EUR'):selectedCurrency);
+ const memberRows=Object.entries(memberTotals).sort((a,b)=>b[1]-a[1]).map(([name,value])=>'<tr><td>'+esc(name)+'</td><td class="num">'+money(value,selectedCurrency==='ALL'?(currencies[0]||'EUR'):selectedCurrency)+'</td><td class="num">'+currencyExpenses.filter(x=>payerDisplayName(x)===name).length+'</td></tr>').join('');
+ $('memberTotalsRows').innerHTML=memberRows||'<tr><td colspan="3">No member expenses for this currency.</td></tr>';
+ const monthSelect=$('reportMonth'),oldMonth=monthSelect.value,months=[...new Set(currencyExpenses.map(x=>(x.date||'').slice(0,7)).filter(Boolean))].sort().reverse();
+ monthSelect.innerHTML='<option value="ALL">All months</option>'+months.map(m=>'<option value="'+m+'">'+m+'</option>').join('');
+ monthSelect.value=months.includes(oldMonth)?oldMonth:'ALL';
+ const reportRows=currencyExpenses.filter(x=>monthSelect.value==='ALL'||(x.date||'').slice(0,7)===monthSelect.value).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.description)+'</td><td>'+esc(x.category)+'</td><td>'+esc(payerDisplayName(x))+'</td><td class="num">'+money(x.amount,x.currency)+'</td></tr>').join('');
+ $('reportExpenseRows').innerHTML=reportRows||'<tr><td colspan="5">No expenses for the selected month.</td></tr>';
+ $('reportCurrencyNote').textContent=selectedCurrency==='ALL'&&currencies.length>1?'Multiple currencies are kept separate. Select a single currency to view comparable pie charts and member totals.':'Report amounts use the selected expense currency; no currency conversion is applied.';
+ $('eventReportRows').innerHTML=state.events.flatMap(e=>{const t=eventTotals(e);return e.families.map(f=>`<tr><td>${esc(e.name)}</td><td>${esc(f)}</td><td>${money(t.paid[f]||0)}</td><td>${money(t.allocation[f]||0)}</td><td>${money(t.net[f]||0)}</td></tr>`)}).join('')||'<tr><td colspan="5">No event data yet.</td></tr>';
+ document.querySelectorAll('[data-event]').forEach(b=>b.onclick=()=>openEvent(b.dataset.event));
+ renderFamily();
+}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-$('addPersonal').onclick=()=>{$('expenseForm').date.value=today();$('expenseForm').currency.value=state.preferences.defaultCurrency||'EUR';$('expenseDialog').showModal()};$('createEvent').onclick=()=>{if(!requireFamilyAdmin('create an event'))return;$('eventForm').date.value=today();$('eventDialog').showModal()};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
-$('expenseForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);state.personal.push({id:crypto.randomUUID(),description:f.get('description'),amount:Number(f.get('amount')),currency:f.get('currency'),date:f.get('date'),category:f.get('category'),paidBy:f.get('paidBy')});e.target.reset();$('expenseDialog').close();save()};
+$('addPersonal').onclick=()=>{$('expenseForm').date.value=today();$('expenseForm').currency.value=state.preferences.defaultCurrency||'EUR';$('personalPaidBy').innerHTML=state.family.members.map(m=>'<option value="'+esc(m.id)+'">'+esc(memberDisplayName(m))+'</option>').join('');$('personalPaidBy').value=state.family.currentUserId;$('expenseDialog').showModal()};$('createEvent').onclick=()=>{if(!requireFamilyAdmin('create an event'))return;$('eventForm').date.value=today();$('eventDialog').showModal()};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+$('expenseForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);const paidMember=state.family.members.find(m=>m.id===f.get('paidByMemberId'));if(!paidMember){alert('Select a registered member of this family as the payer.');return}state.personal.push({id:crypto.randomUUID(),description:f.get('description'),amount:Number(f.get('amount')),currency:f.get('currency'),date:f.get('date'),category:f.get('category'),paidByMemberId:paidMember.id});e.target.reset();$('expenseDialog').close();save()};
 $('eventForm').onsubmit=e=>{e.preventDefault();if(!requireFamilyAdmin('create an event'))return;const f=new FormData(e.target),families=String(f.get('families')).split(',').map(x=>x.trim()).filter(Boolean);if(families.length<2){alert('Add at least two participating families.');return}state.events.push({id:crypto.randomUUID(),name:f.get('name'),date:f.get('date'),currency:f.get('eventCurrency')||state.preferences.defaultCurrency||'EUR',share:Number(f.get('share')),families,participantEmails:String(f.get('familyEmails')||'').split(',').map(x=>x.trim()),expenses:[],reminders:{enabled:f.get('reminders')==='on',frequency:f.get('frequency'),time:f.get('time'),timeZone:f.get('timeZone'),adminEmail:f.get('adminEmail')}});e.target.reset();$('eventDialog').close();save()};
 function openEvent(id){selectedEvent=state.events.find(x=>x.id===id);if(!selectedEvent)return;$('detailTitle').textContent=selectedEvent.name;const t=eventTotals(selectedEvent);$('eventDetail').innerHTML=`<p class="hint">Default split: ${selectedEvent.share}% to ${esc(selectedEvent.families[0])}, ${100-selectedEvent.share}% to ${esc(selectedEvent.families[1])}. Expenses can override this in the full release.</p><p><b>Event reporting currency:</b> ${esc(selectedEvent.currency||'EUR')}</p><p><b>Total expenses:</b> ${money(t.total,selectedEvent.currency||'EUR')}</p><p><b>Reminders:</b> ${selectedEvent.reminders.enabled?'Enabled · '+selectedEvent.reminders.frequency+' · '+(selectedEvent.reminders.time||'09:00'):'Disabled'}</p><div class="table-wrap"><table><thead><tr><th>Expense</th><th>Paid by</th><th>Amount</th></tr></thead><tbody>${selectedEvent.expenses.map(x=>`<tr><td>${esc(x.description)}</td><td>${esc(x.paidBy)}</td><td>${money(x.amount,x.currency)}</td></tr>`).join('')||'<tr><td colspan="3">No event expenses yet.</td></tr>'}</tbody></table></div><h3>Settlement calculation</h3>${selectedEvent.families.map(f=>`<p>${esc(f)}: paid ${money(t.paid[f]||0)} · allocated ${money(t.allocation[f]||0)} · net ${money(t.net[f]||0)}</p>`).join('')}<p class="hint">Illustrative two-family split in this first prototype. Production settlement will support per-expense allocations, partial payments, refunds and exact rounding.</p>`;$('eventDetailDialog').showModal()}
 $('addEventExpense').onclick=()=>{$('eventExpenseForm').eventId.value=selectedEvent.id;$('eventExpenseForm').date.value=today();$('eventExpenseForm').currency.value=selectedEvent.currency||state.preferences.defaultCurrency||'EUR';$('eventDetailDialog').close();$('eventExpenseDialog').showModal()};$('eventExpenseForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),ev=state.events.find(x=>x.id===f.get('eventId'));if(!ev)return;ev.expenses.push({id:crypto.randomUUID(),description:f.get('description'),amount:Number(f.get('amount')),currency:f.get('currency'),paidBy:f.get('paidBy'),date:f.get('date'),split:f.get('split')?Number(f.get('split')):null});e.target.reset();$('eventExpenseDialog').close();save();openEvent(ev.id)};
 
 $('currentProfile').onchange=()=>{state.family.currentUserId=$('currentProfile').value;save();$('inviteStatus').textContent='';$('transferStatus').textContent=''};
+$('familyNameForm').onsubmit=e=>{e.preventDefault();if(!requireFamilyAdmin('change the family name'))return;const name=String(new FormData(e.target).get('familyName')||'').trim();if(!name){alert('Enter a family name.');return}state.family.name=name;save()};
 $('addMemberForm').onsubmit=e=>{e.preventDefault();if(!requireFamilyAdmin('add a family member'))return;const f=new FormData(e.target),name=String(f.get('name')||'').trim(),email=String(f.get('email')||'').trim().toLowerCase();if(!name||!email)return;if(state.family.members.some(m=>m.email&&m.email.toLowerCase()===email)){alert('That test email is already in this family.');return}state.family.members.push({id:crypto.randomUUID(),name,email,joinedAt:new Date().toISOString()});e.target.reset();save()};
 $('createFamilyInvite').onclick=()=>{if(!requireFamilyAdmin('create a family invitation'))return;const token=crypto.randomUUID();state.family.invitations.push({token,createdBy:state.family.currentUserId,createdAt:new Date().toISOString(),status:'demo-only'});const demoUrl=location.origin+location.pathname+'#demo-family-invite='+token;$('inviteLink').value=demoUrl;$('inviteOutput').hidden=false;$('inviteStatus').textContent='Demo token created locally. It cannot authenticate or add a member on another device.';save()};
 $('copyFamilyInvite').onclick=async()=>{if(!requireFamilyAdmin('share a family invitation'))return;try{await navigator.clipboard.writeText($('inviteLink').value);$('inviteStatus').textContent='Demo link copied. Remember: it is not a real cross-device invitation.'}catch{ $('inviteStatus').textContent='Copy was blocked by the browser. Select and copy the link manually.'}};
 $('transferAdminForm').onsubmit=e=>{e.preventDefault();if(!requireFamilyAdmin('transfer administrator rights'))return;const f=new FormData(e.target),target=state.family.members.find(m=>m.id===f.get('newAdmin'));if(!target||target.id===state.family.adminUserId){alert('Select a different existing family member.');return}if(f.get('confirmTransfer')!=='on'){alert('Please confirm the transfer.');return}const from=currentMember();state.family.transferHistory.push({fromUserId:from.id,fromName:from.name,toUserId:target.id,toName:target.name,at:new Date().toISOString()});state.family.adminUserId=target.id;e.target.reset();save();$('transferStatus').textContent='Administrator responsibility transferred to '+target.name+'. You are now a normal member.'};
 
+$('reportCurrency').onchange=()=>render();
+$('reportMonth').onchange=()=>render();
 $('printReport').onclick=()=>window.print();
 let deferredPrompt;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('installBtn').hidden=false});$('installBtn').onclick=async()=>{if(deferredPrompt){deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$('installBtn').hidden=true}else alert('On iPhone: open in Safari, tap Share, then Add to Home Screen.');};
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(console.error));
