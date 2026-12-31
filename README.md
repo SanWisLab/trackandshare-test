@@ -127,3 +127,23 @@ Never put Google service-account credentials, OAuth client secrets or spreadshee
 6. Open Reports. Check category pie, member pie, member totals, and detailed expense rows.
 7. Change the reporting currency and month filters. Confirm the detailed report follows the filters and currencies are not added together.
 8. Rename the family and confirm new reports use the updated family/member label; historical payer IDs remain attached to the same member.
+
+
+## Family identity, payer dropdown, mobile dialogs and reporting corrections
+- Family member records are normalized from older browser storage shapes, including string members and objects with `displayName`, `fullName`, `memberName`, `username`, `userId`, or `memberId` fields. Missing IDs are generated and administrator/current-profile IDs are reconciled by ID, name or email.
+- Family name is saved to both canonical `family.name` and compatibility `family.familyName`; payer labels use `FamilyName/MemberName`.
+- Personal expense payer is a required dropdown populated only from normalized registered family members. The save handler validates the selected member ID.
+- Shared-event expense payer is a dropdown limited to that event's participating families. Shared expense categories are stored for reporting.
+- Reports support a date range, personal category/member charts, per-member paid totals and detailed personal expense rows, plus shared-event category/family charts, per-event paid/share/net settlement rows and detailed shared expense rows.
+- Dialogs use viewport-based maximum dimensions, vertical scrolling, larger mobile controls and responsive single-column fields.
+
+### Regression test
+1. On a browser with existing data, open Family & Members. Confirm the family name field shows the saved name and member rows show the same family/member identity convention.
+2. Save family name `Family1`; confirm member labels update to `Family1/MemberName`.
+3. Add personal expense. Confirm payer dropdown is populated, has a placeholder, and lists only current family members. Save a test expense and check the history.
+4. Try to submit without selecting a payer; it must be blocked.
+5. Open the expense dialog on a narrow/mobile viewport and short viewport. Confirm the dialog stays inside the screen and scrolls vertically.
+6. Create a shared event with two participating families. Add expenses using the payer dropdown and choose categories.
+7. Open Reports. Apply from/to dates. Confirm personal charts and details respond to the date range.
+8. Confirm shared category/family charts, settlement paid/share/net rows and detailed shared expenses respond to the same date range.
+9. Select a single currency for charts when multiple currencies exist. The app must not combine unlike currencies.
