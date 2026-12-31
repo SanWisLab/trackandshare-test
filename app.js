@@ -96,7 +96,7 @@ function pieSvgMarkup(entries,total,palette,label){
   angle=next;
   return '<path d="'+d+'" fill="'+palette[i%palette.length]+'" stroke="#fff" stroke-width="1.5"><title>'+esc(name)+': '+(fraction*100).toFixed(1)+'%</title></path>';
  }).join('');
- return '<svg class="pie-disc" viewBox="0 0 180 180" role="img" aria-label="'+esc(label)+'" xmlns="http://www.w3.org/2000/svg">'+paths+'</svg>';
+ return '<svg class="pie-disc" width="160" height="160" viewBox="0 0 180 180" preserveAspectRatio="xMidYMid meet" role="img" aria-label="'+esc(label)+'" xmlns="http://www.w3.org/2000/svg" style="display:block;flex:0 0 160px;overflow:visible">'+paths+'</svg>';
 }
 function render(){
  const ptotal=state.personal.reduce((s,x)=>s+Number(x.amount),0);

@@ -60,3 +60,15 @@ dialog .dialog-head{position:sticky;top:-1px;background:#fff;z-index:2;padding:2
  #reports th,#reports td{font-size:9pt!important;padding:6px 5px!important}
  #reports .report-subsection{break-inside:avoid}
 }
+
+/* Explicit SVG sizing: keep report pie charts visible in screen and print layouts */
+svg.pie-disc{display:block;width:160px;height:160px;min-width:160px;max-width:none;flex:0 0 160px;overflow:visible;visibility:visible}
+svg.pie-disc path{opacity:1;visibility:visible}
+@media(max-width:760px){svg.pie-disc{width:132px;height:132px;min-width:132px;flex-basis:132px}}
+@media(max-width:480px){svg.pie-disc{width:150px;height:150px;min-width:150px;flex-basis:150px}}
+@media print{
+ #reports .report-chart-card{overflow:visible!important}
+ #reports .pie-layout{display:flex!important;flex-direction:row!important;align-items:center!important;flex-wrap:nowrap!important;min-height:170px!important;overflow:visible!important}
+ #reports svg.pie-disc{display:block!important;visibility:visible!important;width:150px!important;height:150px!important;min-width:150px!important;max-width:150px!important;flex:0 0 150px!important;overflow:visible!important}
+ #reports svg.pie-disc path{opacity:1!important;visibility:visible!important}
+}
