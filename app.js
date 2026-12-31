@@ -143,7 +143,15 @@ function render(){
  };
  renderSharedPie('sharedCategoryPie',sharedCategoryTotals,chosenSharedCurrency==='ALL'?(sharedCurrencies[0]||'EUR'):chosenSharedCurrency);
  renderSharedPie('sharedFamilyPie',sharedFamilyTotals,chosenSharedCurrency==='ALL'?(sharedCurrencies[0]||'EUR'):chosenSharedCurrency);
- const settlementRows=reportEvents.flatMap(e=>{const eventCurrency=e.currency||'EUR',totals=eventTotals({...e,expenses:e.expenses});return e.families.map(f=>'<tr><td>'+esc(e.name)+'</td><td>'+esc(f)+'</td><td class="num">'+money(totals.paid[f]||0,eventCurrency)+'</td><td class="num">'+money(totals.allocation[f]||0,eventCurrency)+'</td><td class="num '+((totals.net[f]||0)>=0?'positive':'negative')+'">'+money(totals.net[f]||0,eventCurrency)+'</td></tr>')});
+ const settlementRows=reportEvents.flatMap(e=>{
+  const currenciesForEvent=chosenSharedCurrency==='ALL'?[...new Set(e.expenses.map(x=>x.currency||e.currency||'EUR'))]:[chosenSharedCurrency];
+  return currenciesForEvent.flatMap(eventCurrency=>{
+   const expensesForCurrency=e.expenses.filter(x=>(x.currency||e.currency||'EUR')===eventCurrency);
+   if(!expensesForCurrency.length)return [];
+   const totals=eventTotals({...e,expenses:expensesForCurrency});
+   return e.families.map(f=>'<tr><td>'+esc(e.name)+(sharedCurrencies.length>1?' · '+esc(eventCurrency):'')+'</td><td>'+esc(f)+'</td><td class="num">'+money(totals.paid[f]||0,eventCurrency)+'</td><td class="num">'+money(totals.allocation[f]||0,eventCurrency)+'</td><td class="num '+((totals.net[f]||0)>=0?'positive':'negative')+'">'+money(totals.net[f]||0,eventCurrency)+'</td></tr>');
+  });
+ });
  $('sharedSettlementRows').innerHTML=settlementRows.join('')||'<tr><td colspan="5">No shared event expenses in this date range.</td></tr>';
  $('sharedExpenseRows').innerHTML=sharedEntries.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.eventName)+'</td><td>'+esc(x.description)+'</td><td>'+esc(x.category||'Other')+'</td><td>'+esc(x.paidBy)+'</td><td class="num">'+money(x.amount,x.eventCurrency)+'</td></tr>').join('')||'<tr><td colspan="6">No shared expenses in this date range.</td></tr>';
  $('eventReportRows').innerHTML=state.events.flatMap(e=>{const t=eventTotals(e);return e.families.map(f=>`<tr><td>${esc(e.name)}</td><td>${esc(f)}</td><td>${money(t.paid[f]||0)}</td><td>${money(t.allocation[f]||0)}</td><td>${money(t.net[f]||0)}</td></tr>`)}).join('')||'<tr><td colspan="5">No event data yet.</td></tr>';
