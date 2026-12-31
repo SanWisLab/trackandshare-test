@@ -8,9 +8,46 @@
 </head>
 <body>
 <header class="topbar"><div class="brand"><img src="assets/icon-192.png" alt=""/><div><strong>TrackAndShare</strong><small>Track. Share. Settle.</small></div></div><button id="installBtn" class="ghost" hidden>Install app</button></header>
-<nav class="tabs" aria-label="Main navigation"><button class="tab active" data-view="home">Overview</button><button class="tab" data-view="personal">My expenses</button><button class="tab" data-view="events">Shared events</button><button class="tab" data-view="reports">Reports</button><button class="tab" data-view="settings">Settings</button></nav>
+<nav class="tabs" aria-label="Main navigation"><button class="tab active" data-view="home">Overview</button><button class="tab" data-view="personal">My expenses</button><button class="tab" data-view="family">Family & members</button><button class="tab" data-view="events">Shared events</button><button class="tab" data-view="reports">Reports</button><button class="tab" data-view="settings">Settings</button></nav>
 <main>
 <section id="home" class="view active"><div class="hero"><div><p class="eyebrow">YOUR FAMILY FINANCES</p><h1>Everything in one place.</h1><p class="muted">Track privately. Share only when you join an event.</p></div><span class="hero-mark">↗</span></div><div class="cards three"><article class="metric"><small>Personal expenses</small><strong id="homePersonal">€0.00</strong><span>Current month</span></article><article class="metric"><small>Active events</small><strong id="homeEvents">0</strong><span>Events joined</span></article><article class="metric"><small>Event balance</small><strong id="homeBalance">€0.00</strong><span>Net amount you owe / are owed</span></article></div><div class="panel"><div class="panel-head"><div><h2>Getting started</h2><p class="muted">This first testing build stores sample data in this browser.</p></div></div><ol class="steps"><li>Create personal expenses for your family.</li><li>Create a shared event and invite another family.</li><li>Set the event's default split and reminder schedule.</li></ol></div></section>
+
+<section id="family" class="view">
+  <div class="section-head"><div><p class="eyebrow">FAMILY CONTROL</p><h1 id="familyTitle">My Family</h1><p class="muted">Manage membership and transfer administrator responsibility.</p></div><span id="currentRole" class="role-pill">Administrator</span></div>
+  <div class="notice warning"><strong>Prototype mode:</strong> these roles and invitation examples are stored only in this browser. There is no verified sign-in, shared database, or secure cross-device invitation yet. Do not use real personal data.</div>
+  <div class="panel">
+    <h2>Test as a family member</h2>
+    <p class="hint">Use this selector to simulate each account in one browser. It is a testing aid, not authentication.</p>
+    <label>Current test profile<select id="currentProfile"></select></label>
+    <p id="permissionSummary" class="hint" role="status"></p>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><h2>Family members</h2><span id="memberCount" class="hint"></span></div>
+    <div id="familyMembers" class="member-list"></div>
+  </div>
+  <div id="adminTools" class="panel">
+    <h2>Administrator tools</h2>
+    <div class="subpanel">
+      <h3>Add a test member</h3>
+      <form id="addMemberForm"><div class="form-grid"><label>Member name<input name="name" required maxlength="60" placeholder="Person 2"></label><label>Email for test display<input name="email" type="email" required placeholder="person2@example.test"></label></div><button class="secondary" type="submit">＋ Add member to demo family</button></form>
+      <p class="hint">This creates a local test profile only; it does not send an invitation or create a real user account.</p>
+    </div>
+    <div class="subpanel">
+      <h3>Invite a family member</h3>
+      <p class="hint">Only the current administrator can create a demo invitation. A real invitation link requires the authenticated backend.</p>
+      <button id="createFamilyInvite" class="secondary" type="button">Create demo invitation link</button>
+      <div id="inviteOutput" hidden><label>Demo invitation<input id="inviteLink" readonly></label><button id="copyFamilyInvite" class="secondary" type="button">Copy demo link</button></div>
+      <p id="inviteStatus" class="hint" role="status"></p>
+    </div>
+    <div class="subpanel">
+      <h3>Transfer administrator responsibility</h3>
+      <p class="hint">Transfer to an existing family member. The previous administrator immediately becomes a normal member in this local demo.</p>
+      <form id="transferAdminForm"><label>New administrator<select name="newAdmin" id="newAdminSelect" required></select></label><label class="check"><input name="confirmTransfer" type="checkbox" required> I confirm the transfer of administrator responsibility.</label><button class="primary" type="submit">Transfer administrator rights</button></form>
+      <p id="transferStatus" class="hint" role="status"></p>
+    </div>
+  </div>
+  <div class="panel"><h2>Administrator transfer history</h2><div id="adminHistory" class="history-list"></div></div>
+</section>
 <section id="personal" class="view"><div class="section-head"><div><p class="eyebrow">PRIVATE TRACKER</p><h1>My family expenses</h1><p class="muted">These records are separate from shared events.</p></div><button id="addPersonal" class="primary">＋ Add expense</button></div><div class="cards two"><article class="metric"><small>Total recorded</small><strong id="personalTotal">€0.00</strong></article><article class="metric"><small>Entries</small><strong id="personalCount">0</strong></article></div><div class="panel"><div class="panel-head"><h2>Expense history</h2></div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Paid by</th><th class="num">Amount</th></tr></thead><tbody id="personalRows"></tbody></table></div></div></section>
 <section id="events" class="view"><div class="section-head"><div><p class="eyebrow">OPT-IN SHARING</p><h1>Shared events</h1><p class="muted">Each event has separate participants, expenses, splits and reminders.</p></div><button id="createEvent" class="primary">＋ Create event</button></div><div id="eventList" class="event-list"></div></section>
 <section id="reports" class="view"><div class="section-head"><div><p class="eyebrow">STATEMENTS</p><h1>Reports</h1><p class="muted">Review personal or event activity and print to PDF.</p></div><button id="printReport" class="secondary">Export / Print PDF</button></div><div class="panel"><h2>Personal expense statement</h2><div id="reportPersonal" class="report-total">€0.00</div><div id="categoryBars" class="bars"></div></div><div class="panel"><h2>Event settlement overview</h2><div class="table-wrap"><table><thead><tr><th>Event</th><th>Family</th><th>Paid</th><th>Share</th><th>Net</th></tr></thead><tbody id="eventReportRows"></tbody></table></div><p class="hint">A positive net balance means the family should receive money; a negative balance means it owes money.</p></div></section>
