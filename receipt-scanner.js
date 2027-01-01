@@ -114,7 +114,7 @@ function extract(data,options){
  });
  const dateValues=[...new Set(dateHits.map(x=>x.value))];
  const dateHit=dateHits.sort((a,b)=>b.score-a.score)[0];
- const date=dateHit&&dateValues.length===1?make(dateHit.value,dateHit.score,dateHit.evidence):emptyField();
+ const date=dateHit&&(dateHit.score>=.95||dateValues.length===1)?make(dateHit.value,dateHit.score,dateHit.evidence):emptyField();
 
  // AMOUNT: identify currency-bearing amounts (currency may be on the same OCR
  // row or an adjacent token row). Prefer an explicit payable-total label. If no
