@@ -110,13 +110,25 @@ function getReceiptWorker(T,form){
  }).catch(error=>{receiptWorkerPromise=null;throw error});
  return receiptWorkerPromise;
 }
-function receiptDateFromText(text){
- const iso=text.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
- if(iso){const y=Number(iso[1]),m=Number(iso[2]),d=Number(iso[3]);if(m>=1&&m<=12&&d>=1&&d<=31)return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0')}
- const local=text.match(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/);
- if(local){const d=Number(local[1]),m=Number(local[2]);let y=Number(local[3]);if(y<100)y+=y<70?2000:1900;if(m>=1&&m<=12&&d>=1&&d<=31)return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0')}
- return '';
+function receiptDateCandidates(lines){
+ const found=[];
+ const dateRe=/\b(20\d{2})[./-](\d{1,2})[./-](\d{1,2})\b|\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/g;
+ lines.forEach((line,index)=>{
+  dateRe.lastIndex=0;let m;
+  while((m=dateRe.exec(line))!==null){
+   let y,mo,d;
+   if(m[1]){y=+m[1];mo=+m[2];d=+m[3]}else{d=+m[4];mo=+m[5];y=+m[6];if(y<100)y+=y<70?2000:1900}
+   const date=new Date(Date.UTC(y,mo-1,d));
+   if(date.getUTCFullYear()!==y||date.getUTCMonth()!==mo-1||date.getUTCDate()!==d)continue;
+   const context=line.toLowerCase();
+   if(/(geburt|expiry|expir|gültig bis|gueltig bis|ablauf|lieferdatum|fällig|faellig)/i.test(context))continue;
+   const label=/\b(datum|date|belegdatum|rechnungsdatum|kaufdatum|transaction date|receipt date)\b/i.test(context);
+   found.push({value:y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0'),index,label,score:(label?5:0)+(index<8?2:0)});
+  }
+ });
+ return found.sort((a,b)=>b.score-a.score||a.index-b.index);
 }
+function receiptDateFromText(text){const choice=receiptDateCandidates(String(text||'').split(/\r?\n/))[0];return choice?choice.value:''}
 function receiptNumber(raw){let s=String(raw||'').replace(/[^\d,.-]/g,'').trim();if(!s)return NaN;if(s.includes(',')&&s.includes('.')){if(s.lastIndexOf(',')>s.lastIndexOf('.'))s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/,/g,'')}else if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const n=Number(s);return Number.isFinite(n)?n:NaN}
 function classifyReceipt(text){
  const t=String(text||'').toLowerCase(),rules=[
@@ -129,15 +141,56 @@ function classifyReceipt(text){
  for(const [category,re] of rules)if(re.test(t))return category;return 'Other';
 }
 function parseReceiptText(raw){
- const lines=String(raw||'').split(/\r?\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean),date=receiptDateFromText(raw);
- const totalLine=lines.filter(line=>/\b(total|summe|gesamt|endbetrag|zu zahlen|zahlbetrag|amount due|grand total|betrag)\b/i.test(line));
- const moneyRe=/(?:€|eur|chf|usd)?\s*(\d{1,3}(?:[ .]\d{3})*(?:[,.]\d{2})|\d+[,.]\d{2})\s*(?:€|eur|chf|usd)?/ig,candidates=[];
- for(const line of(totalLine.length?totalLine:lines)){let m;moneyRe.lastIndex=0;while((m=moneyRe.exec(line))!==null){const value=receiptNumber(m[1]);if(Number.isFinite(value)&&value>0&&value<100000)candidates.push({value,line})}}
- const amount=candidates.length?(totalLine.length?candidates[candidates.length-1]:candidates.sort((a,b)=>b.value-a.value)[0]).value:null;
- const excluded=/\b(rechnung|kassenbon|kassabon|beleg|receipt|bonnr|belegnr|uid|ust|mwst|vat|tel|telefon|www\.|http|datum|date|summe|gesamt|total|betrag|eur|zahlung|karte|bar|change|r[uü]ckgeld)\b/i;
- const merchant=lines.slice(0,7).find(line=>/[A-Za-zÄÖÜäöüß]/.test(line)&&line.length>2&&!excluded.test(line)&&!/\d{4,}/.test(line))||'';
- const items=lines.filter(line=>/[A-Za-zÄÖÜäöüß]{3}/.test(line)&&!excluded.test(line)&&!line.match(/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/)&&line!==merchant&&line.length<90).slice(0,5);
- return {date,amount,merchant,items,category:classifyReceipt([merchant,...items,raw].join(' '))};
+ const lines=String(raw||'').split(/\r?\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+ const dateChoices=receiptDateCandidates(lines),dateChoice=dateChoices[0]||null;
+ const date=dateChoice&&dateChoice.score>=2?dateChoice.value:'';
+ const moneyRe=/(?:€|eur)?\s*(\d{1,3}(?:[ .]\d{3})*(?:[,.]\d{2})|\d+[,.]\d{2})\s*(?:€|eur)?/ig;
+ const totalLabel=/\b(zu zahlen|zahlbetrag|endbetrag|gesamtbetrag|gesamtsumme|gesamt|summe|total|grand total|amount due|balance due|rechnungsbetrag)\b/i;
+ const rejectTotal=/\b(zwischen(summe)?|subtotal|netto|mwst|ust|vat|steuer|tax|gegeben|barzahlung|kartenzahlung|r[uü]ckgeld|change|cash|visa|mastercard|ec|trinkgeld|deposit|pfand|rabatt|discount)\b/i;
+ const candidates=[];
+ lines.forEach((line,index)=>{
+  if(rejectTotal.test(line))return;
+  moneyRe.lastIndex=0;let m;
+  while((m=moneyRe.exec(line))!==null){
+   const value=receiptNumber(m[1]);
+   if(Number.isFinite(value)&&value>0&&value<100000)candidates.push({value,line,index,label:totalLabel.test(line),footer:index>=Math.max(0,lines.length-12)});
+  }
+ });
+ const labelled=candidates.filter(x=>x.label);
+ let amount=null,amountConfidence='low';
+ if(labelled.length===1){amount=labelled[0].value;amountConfidence='high'}
+ else if(labelled.length>1){
+  const ranked=labelled.sort((a,b)=>b.index-a.index);
+  if(ranked[0].value===ranked[1].value){amount=ranked[0].value;amountConfidence='medium'}
+ }else{
+  const footer=candidates.filter(x=>x.footer),unique=[...new Map(footer.map(x=>[x.value,x])).values()];
+  if(unique.length===1){amount=unique[0].value;amountConfidence='medium'}
+ }
+ const excluded=/\b(rechnung|kassenbon|kassabon|beleg|receipt|bonnr|belegnr|uid|ust|mwst|vat|tel|telefon|www\.|http|datum|date|summe|gesamt|total|betrag|eur|zahlung|karte|bar|change|r[uü]ckgeld|gegeben|steuer|tax|subtotal|zwischen)\b/i;
+ const merchantCandidates=lines.slice(0,10).map((line,index)=>({line,index})).filter(x=>
+  /[A-Za-zÄÖÜäöüß]{3}/.test(x.line)&&x.line.length>=3&&x.line.length<=55&&
+  !excluded.test(x.line)&&!/^\d/.test(x.line)&&!/@|\b\d{4,}\b/.test(x.line)&&
+  !/\b(strasse|straße|str\.|gasse|platz|weg|telefon|tel\.?|www\.)\b/i.test(x.line)
+ );
+ const merchant=merchantCandidates.length?merchantCandidates[0].line:'';
+ const itemLines=lines.filter(line=>{
+  if(line===merchant||line.length>75||line.length<3||excluded.test(line))return false;
+  if(/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/.test(line))return false;
+  if(!/[A-Za-zÄÖÜäöüß]{3}/.test(line))return false;
+  if(/^(summe|gesamt|total|betrag|bar|karte|visa|mastercard|danke|thank you|www\.)/i.test(line))return false;
+  return true;
+ }).slice(0,4);
+ const items=itemLines;
+ const description=items.length?items.join(', '):'';
+ return {date,amount,merchant,items,description,category:classifyReceipt([merchant,...items].join(' ')),confidence:{date:dateChoice?(dateChoice.score>=5?'high':'medium'):'low',amount:amountConfidence,merchant:merchant?'medium':'low',description:items.length?'low':'low'}};
+}
+function clearReceiptScanner(form){
+ if(!form)return;
+ const fileInput=form.querySelector('[data-receipt-file]'),preview=form.querySelector('[data-receipt-preview]'),scan=form.querySelector('[data-receipt-scan]');
+ if(fileInput)fileInput.value='';
+ if(preview){if(preview.dataset.objectUrl)URL.revokeObjectURL(preview.dataset.objectUrl);delete preview.dataset.objectUrl;preview.removeAttribute('src');preview.hidden=true}
+ if(scan){scan.disabled=true;scan.textContent='① Choose a receipt image first';scan.classList.remove('receipt-scan-ready','is-scanning')}
+ receiptOcrStatus(form,'Use your camera on mobile or upload an image.');
 }
 function setupReceiptScanner(formId){
  const form=$(formId);if(!form)return;
@@ -161,15 +214,15 @@ function setupReceiptScanner(formId){
    const T=await loadReceiptOcr(form),worker=await getReceiptWorker(T,form);
    receiptOcrStatus(form,'Step 3 of 3 · Reading the receipt image…');
    const result=await worker.recognize(file),parsed=parseReceiptText(result.data.text||'');
-   if(parsed.merchant)form.elements.merchant.value=parsed.merchant;
-   if(parsed.items.length)form.elements.description.value=parsed.items.slice(0,3).join(', ');
-   else if(parsed.merchant&&!form.elements.description.value)form.elements.description.value=parsed.merchant;
-   if(parsed.amount!==null)form.elements.amount.value=parsed.amount.toFixed(2);
-   if(parsed.date)form.elements.date.value=parsed.date;
+   if(parsed.merchant&&parsed.confidence.merchant!=='low')form.elements.merchant.value=parsed.merchant;
+   if(parsed.description)form.elements.description.value=parsed.description;
+   if(parsed.amount!==null&&parsed.confidence.amount!=='low')form.elements.amount.value=parsed.amount.toFixed(2);
+   if(parsed.date&&parsed.confidence.date!=='low')form.elements.date.value=parsed.date;
    const categorySelect=form.querySelector('select[name="category"]'),customInput=form.elements.categoryCustom;
    if(categorySelect&&[...categorySelect.options].some(o=>o.value===parsed.category)){categorySelect.value=parsed.category;if(customInput)customInput.value=''}else if(customInput)customInput.value=parsed.category;
-   const found=[parsed.merchant?'shop':'',parsed.items.length?'items':'',parsed.amount!==null?'total':'',parsed.date?'date':''].filter(Boolean);
-   receiptOcrStatus(form,(found.length?'Scan complete in '+Math.max(1,Math.round((Date.now()-started)/1000))+'s. Suggested '+found.join(', ')+'. ':'Scan finished, but no reliable fields were recognised. ')+(parsed.category?'Suggested category: '+parsed.category+'. ':'')+'Please check every field against the receipt before saving.');
+   const found=[parsed.merchant?'shop':'',parsed.description?'description':'',parsed.amount!==null?'total':'',parsed.date?'date':''].filter(Boolean);
+   const missing=[parsed.date?'':'date',parsed.amount!==null?'':'total amount',parsed.merchant?'':'shop',parsed.description?'':'description'].filter(Boolean);
+   receiptOcrStatus(form,(found.length?'Scan complete in '+Math.max(1,Math.round((Date.now()-started)/1000))+'s. Suggested '+found.join(', ')+'. ':'Scan finished. ')+(missing.length?'Please enter/check: '+missing.join(', ')+'. ':'')+'Check all values against the receipt before saving.');
   }catch(error){receiptWorkerPromise=null;receiptOcrStatus(form,'Receipt scan could not start: '+(error&&error.message?error.message:'Unknown OCR error')+'. Check your internet connection, reload the page and try again. You can also enter the details manually.')}
   finally{clearTimeout(slowNotice);scan.disabled=false;scan.classList.remove('is-scanning');scan.textContent='↻ SCAN ANOTHER / RETRY'}
  });
@@ -438,9 +491,9 @@ function render(){
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function expenseDisplayDescription(x){const merchant=String(x&&x.merchant||'').trim(),description=String(x&&x.description||'').trim();return merchant&&description&&merchant.toLowerCase()!==description.toLowerCase()?merchant+' — '+description:(merchant||description||'—')}
 function populatePersonalPayers(selected=''){const payer=$('personalPaidBy');payer.innerHTML='<option value="">Select a registered family member</option>'+state.family.members.filter(m=>m.id&&memberDisplayName(m).trim()).map(m=>'<option value="'+esc(m.id)+'">'+esc(memberDisplayName(m))+'</option>').join('');payer.disabled=!state.family.members.length;payer.value=selected||(state.family.members.some(m=>m.id===state.family.currentUserId)?state.family.currentUserId:'')}
-$('addPersonal').onclick=()=>{editingPersonalId=null;$('expenseForm').reset();$('expenseForm').querySelector('.dialog-head h2').textContent='Add personal expense';$('expenseForm').querySelector('[type="submit"]').textContent='Save expense';$('expenseForm').date.value=today();$('expenseForm').currency.value=state.preferences.defaultCurrency||'EUR';populatePersonalPayers();$('expenseDialog').showModal()};$('createEvent').onclick=()=>{if(!requireFamilyAdmin('create an event'))return;if(activeEventsForFamily().length>=3){alert('Your family is already participating in 3 active shared events. Complete an event or arrange a paid-plan upgrade for the event creator before adding another.');return}$('eventForm').reset();$('eventForm').date.value=today();$('eventForm').eventCurrency.value=state.preferences.defaultCurrency||'EUR';$('eventOriginFamily').textContent=state.family.name+' / '+currentMember().name;$('eventOriginAdmin').textContent='You are the current family administrator';$('eventDialog').showModal()};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+$('addPersonal').onclick=()=>{editingPersonalId=null;clearReceiptScanner($('expenseForm'));$('expenseForm').reset();$('expenseForm').querySelector('.dialog-head h2').textContent='Add personal expense';$('expenseForm').querySelector('[type="submit"]').textContent='Save expense';$('expenseForm').date.value=today();$('expenseForm').currency.value=state.preferences.defaultCurrency||'EUR';populatePersonalPayers();$('expenseDialog').showModal()};$('createEvent').onclick=()=>{if(!requireFamilyAdmin('create an event'))return;if(activeEventsForFamily().length>=3){alert('Your family is already participating in 3 active shared events. Complete an event or arrange a paid-plan upgrade for the event creator before adding another.');return}$('eventForm').reset();$('eventForm').date.value=today();$('eventForm').eventCurrency.value=state.preferences.defaultCurrency||'EUR';$('eventOriginFamily').textContent=state.family.name+' / '+currentMember().name;$('eventOriginAdmin').textContent='You are the current family administrator';$('eventDialog').showModal()};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 $('expenseForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),paidMember=state.family.members.find(m=>m.id===f.get('paidByMemberId'));if(!paidMember){alert('Select a registered member of this family as the payer.');return}const values={description:String(f.get('description')||'').trim(),merchant:String(f.get('merchant')||'').trim(),amount:Number(f.get('amount')),currency:String(f.get('currency')||'EUR'),date:String(f.get('date')||''),category:resolveExpenseCategory(f),paidByMemberId:paidMember.id};if(!values.description||!Number.isFinite(values.amount)||values.amount<=0||!values.date){alert('Complete all expense fields with a valid amount and date.');return}if(editingPersonalId){const index=state.personal.findIndex(x=>x.id===editingPersonalId);if(index<0){alert('This expense no longer exists.');return}state.personal[index]={...state.personal[index],...values,updatedAt:new Date().toISOString()}}else state.personal.push({id:crypto.randomUUID(),...values,createdAt:new Date().toISOString()});editingPersonalId=null;e.target.reset();$('expenseDialog').close();save()};
-$('personalGroups').addEventListener('click',event=>{const edit=event.target.closest('[data-edit-personal]'),del=event.target.closest('[data-delete-personal]');if(edit){const item=state.personal.find(x=>x.id===edit.dataset.editPersonal);if(!item)return;editingPersonalId=item.id;const form=$('expenseForm');form.description.value=item.description||'';form.merchant.value=item.merchant||'';form.amount.value=item.amount;form.currency.value=item.currency||state.preferences.defaultCurrency||'EUR';form.date.value=item.date||today();form.category.value=item.category||'Other';form.categoryCustom.value='';populatePersonalPayers(item.paidByMemberId||'');form.querySelector('.dialog-head h2').textContent='Edit personal expense';form.querySelector('[type="submit"]').textContent='Save changes';$('expenseDialog').showModal()}if(del){const item=state.personal.find(x=>x.id===del.dataset.deletePersonal);if(!item||!confirm('Delete “'+item.description+'” ('+money(item.amount,item.currency)+')? This cannot be undone.'))return;state.personal=state.personal.filter(x=>x.id!==item.id);save()}});
+$('personalGroups').addEventListener('click',event=>{const edit=event.target.closest('[data-edit-personal]'),del=event.target.closest('[data-delete-personal]');if(edit){const item=state.personal.find(x=>x.id===edit.dataset.editPersonal);if(!item)return;editingPersonalId=item.id;const form=$('expenseForm');clearReceiptScanner(form);form.description.value=item.description||'';form.merchant.value=item.merchant||'';form.amount.value=item.amount;form.currency.value=item.currency||state.preferences.defaultCurrency||'EUR';form.date.value=item.date||today();form.category.value=item.category||'Other';form.categoryCustom.value='';populatePersonalPayers(item.paidByMemberId||'');form.querySelector('.dialog-head h2').textContent='Edit personal expense';form.querySelector('[type="submit"]').textContent='Save changes';$('expenseDialog').showModal()}if(del){const item=state.personal.find(x=>x.id===del.dataset.deletePersonal);if(!item||!confirm('Delete “'+item.description+'” ('+money(item.amount,item.currency)+')? This cannot be undone.'))return;state.personal=state.personal.filter(x=>x.id!==item.id);save()}});
 $('eventForm').onsubmit=e=>{
  e.preventDefault();if(!requireFamilyAdmin('create an event'))return;
  if(activeEventsForFamily().length>=3){alert('Your family has reached the 3-event limit. A paid-plan upgrade for the event creator is required for another active event.');return}
@@ -476,7 +529,7 @@ function openEvent(id){
 }
 $('eventDetail').addEventListener('click',event=>{
  const ee=event.target.closest('[data-edit-event-expense]'),de=event.target.closest('[data-delete-event-expense]'),ep=event.target.closest('[data-edit-event-payment]'),dp=event.target.closest('[data-delete-event-payment]');
- if(ee&&selectedEvent){const item=selectedEvent.expenses.find(x=>x.id===ee.dataset.editEventExpense);if(!item)return;editingEventExpenseId=item.id;const form=$('eventExpenseForm');form.reset();form.elements.eventId.value=selectedEvent.id;form.elements.description.value=item.description||'';form.elements.merchant.value=item.merchant||'';form.elements.amount.value=item.amount;form.elements.currency.value=item.currency||selectedEvent.currency||'EUR';form.elements.category.value=item.category||'Other';form.elements.categoryCustom.value='';form.elements.date.value=item.date||today();$('eventPaidBy').innerHTML='<option value="">Select participating family</option>'+selectedEvent.families.map(f=>'<option value="'+esc(f)+'">'+esc(f)+'</option>').join('');form.elements.paidBy.value=item.paidBy||'';form.elements.allocationMode.value=item.allocationMode||'fixed';renderExpenseAllocationRows();[...$('allocationRows').querySelectorAll('.allocation-input')].forEach((input,i)=>{const family=selectedEvent.families[i];input.value=item.allocationInputs&&item.allocationInputs[family]!==undefined?item.allocationInputs[family]:(item.allocationMode==='percentage'?Number(item.allocations&&item.allocations[family]||0)/Number(item.amount||1)*100:Number(item.allocations&&item.allocations[family]||0))});updateAllocationTotal();form.querySelector('.dialog-head h2').textContent='Edit shared-event expense';form.querySelector('[type="submit"]').textContent='Save changes';$('eventDetailDialog').close();$('eventExpenseDialog').showModal()}
+ if(ee&&selectedEvent){const item=selectedEvent.expenses.find(x=>x.id===ee.dataset.editEventExpense);if(!item)return;editingEventExpenseId=item.id;const form=$('eventExpenseForm');clearReceiptScanner(form);form.reset();form.elements.eventId.value=selectedEvent.id;form.elements.description.value=item.description||'';form.elements.merchant.value=item.merchant||'';form.elements.amount.value=item.amount;form.elements.currency.value=item.currency||selectedEvent.currency||'EUR';form.elements.category.value=item.category||'Other';form.elements.categoryCustom.value='';form.elements.date.value=item.date||today();$('eventPaidBy').innerHTML='<option value="">Select participating family</option>'+selectedEvent.families.map(f=>'<option value="'+esc(f)+'">'+esc(f)+'</option>').join('');form.elements.paidBy.value=item.paidBy||'';form.elements.allocationMode.value=item.allocationMode||'fixed';renderExpenseAllocationRows();[...$('allocationRows').querySelectorAll('.allocation-input')].forEach((input,i)=>{const family=selectedEvent.families[i];input.value=item.allocationInputs&&item.allocationInputs[family]!==undefined?item.allocationInputs[family]:(item.allocationMode==='percentage'?Number(item.allocations&&item.allocations[family]||0)/Number(item.amount||1)*100:Number(item.allocations&&item.allocations[family]||0))});updateAllocationTotal();form.querySelector('.dialog-head h2').textContent='Edit shared-event expense';form.querySelector('[type="submit"]').textContent='Save changes';$('eventDetailDialog').close();$('eventExpenseDialog').showModal()}
  if(de&&selectedEvent){const item=selectedEvent.expenses.find(x=>x.id===de.dataset.deleteEventExpense);if(!item||!confirm('Delete “'+item.description+'”? Family balances and reports will be recalculated.'))return;selectedEvent.expenses=selectedEvent.expenses.filter(x=>x.id!==item.id);const id=selectedEvent.id;$('eventDetailDialog').close();save();openEvent(id)}
  if(ep&&selectedEvent){const item=selectedEvent.payments.find(x=>x.id===ep.dataset.editEventPayment);if(!item)return;editingEventPaymentId=item.id;const form=$('eventPaymentForm');form.reset();form.elements.eventId.value=selectedEvent.id;const opts='<option value="">Select family</option>'+selectedEvent.families.map(f=>'<option value="'+esc(f)+'">'+esc(f)+'</option>').join('');$('paymentFrom').innerHTML=opts;$('paymentTo').innerHTML=opts;form.elements.fromFamily.value=item.fromFamily||'';form.elements.toFamily.value=item.toFamily||'';form.elements.amount.value=item.amount;form.elements.date.value=item.date||today();form.elements.note.value=item.note||'';form.querySelector('.dialog-head h2').textContent='Edit payment';form.querySelector('[type="submit"]').textContent='Save changes';$('eventDetailDialog').close();$('eventPaymentDialog').showModal()}
  if(dp&&selectedEvent){const item=selectedEvent.payments.find(x=>x.id===dp.dataset.deleteEventPayment);if(!item||!confirm('Delete this payment of '+money(item.amount,item.currency||selectedEvent.currency)+'? Balances will be recalculated.'))return;selectedEvent.payments=selectedEvent.payments.filter(x=>x.id!==item.id);const id=selectedEvent.id;$('eventDetailDialog').close();save();openEvent(id)}
@@ -713,7 +766,7 @@ function showConverted(rate,source,updated){const from=$('rateFrom').value,to=$(
 async function refreshOnlineRate(){const from=$('rateFrom').value,to=$('rateTo').value;if(from===to){showConverted(1,'Identity rate','Not required');setRateStatus('Same currency selected.');return}setRateStatus('Connecting to exchange-rate service…');try{const url=`https://api.frankfurter.app/latest?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw new Error(`Rate service returned ${response.status}`);const data=await response.json();const rate=Number(data.rates?.[to]);if(!Number.isFinite(rate)||rate<=0)throw new Error('No valid rate returned');const saved={rate,from,to,source:'Online · Frankfurter',retrievedAt:new Date().toISOString(),referenceDate:data.date||new Date().toISOString().slice(0,10)};state.rateCache[currencyKey(from,to)]=saved;save();$('manualRate').value=rate;showConverted(rate,'Online rate',saved.referenceDate);setRateStatus(`Online rate retrieved. Reference date: ${saved.referenceDate}. The provider may publish rates on business days rather than continuously.`)}catch(err){const cached=state.rateCache[currencyKey(from,to)];if(cached){showConverted(cached.rate,'Cached — may be outdated',`${cached.referenceDate} (retrieved ${new Date(cached.retrievedAt).toLocaleString()})`);setRateStatus(`Could not refresh online. Using last saved rate. ${err.message}`)}else setRateStatus(`No online rate and no cached rate available. Enter a manual rate. ${err.message}`)}}
 $('defaultCurrency').value=state.preferences.defaultCurrency||'EUR';
 // Persist and apply appearance changes immediately. The selected theme is device-local.
-refreshCategoryOptions();setupReceiptScanner('expenseForm');setupReceiptScanner('eventExpenseForm');$('themeSelect').value=state.preferences.theme||'ocean';
+refreshCategoryOptions();setupReceiptScanner('expenseForm');setupReceiptScanner('eventExpenseForm');['expenseDialog','eventExpenseDialog'].forEach(id=>{const dialog=$(id);if(dialog)dialog.addEventListener('close',()=>clearReceiptScanner(dialog.querySelector('form')))});$('themeSelect').value=state.preferences.theme||'ocean';
 $('themeSelect').addEventListener('change',()=>{
  state.preferences.theme=$('themeSelect').value;
  applyTheme();
