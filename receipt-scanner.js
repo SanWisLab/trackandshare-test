@@ -1,7 +1,7 @@
 (function(root){
 'use strict';
 const dateRe=/\b(20\d{2})[./-](\d{1,2})[./-](\d{1,2})\b|\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/g;
-const moneyRe=/(?:€|eur)?\s*((?:\d{1,3}(?:[ .'\u00a0]\d{3})+|\d{1,3}(?:,\d{3})+\.\d{2}|\d+)[,.]\d{2})\s*(?:€|eur)?/ig;
+const moneyRe=/(?:€|eur)?\s*((?:(?:\d{1,3}(?:[ .'\u00a0]\d{3})+|\d+)[,.]\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}))\s*(?:€|eur)?/ig;
 const dateLabel=/\b(datum|belegdatum|kaufdatum|rechnungsdatum|transaction date|receipt date|date of purchase)\b/i;
 const dateBad=/\b(f[aä]llig|due date|expiry|expires|ablauf|g[uü]ltig bis|lieferdatum|delivery date)\b/i;
 const totalLabel=/\b(zu zahlen|zahlbetrag|endbetrag|gesamtbetrag|gesamtsumme|rechnungsbetrag|zahlungsbetrag|grand total|amount due|balance due|total due|total|summe|gesamt)\b/i;
