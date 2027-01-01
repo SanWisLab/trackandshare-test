@@ -345,3 +345,28 @@ body[data-report-scope="shared"] #reports .report-personal-panel,body[data-repor
  #reports .pie-layout{grid-template-columns:1fr;justify-items:center}
  #reports .pie-legend{width:100%}
 }
+
+/* Clear financial statement hierarchy: category analysis and family balance sheet */
+.report-subsection>h3{font-size:16px;color:var(--theme-text,#17324f);margin-bottom:7px}
+.balance-sheet-section{background:var(--theme-card,#f8fbff);border:1px solid var(--theme-border,#dce7f2);border-radius:14px;padding:18px}
+.balance-sheet-table{min-width:940px}
+.balance-sheet-table th{white-space:normal;line-height:1.35}
+.balance-sheet-table td{font-variant-numeric:tabular-nums;white-space:nowrap}
+.balance-sheet-table tbody tr:nth-child(even){background:rgba(110,140,170,.055)}
+.balance-value{font-weight:800}
+.balance-status{display:inline-block;border-radius:20px;padding:4px 9px;font-size:11px;font-weight:750}
+.balance-status.receivable{background:#e2f5eb;color:#12643d}
+.balance-status.payable{background:#fff0e8;color:#9b421b}
+.balance-status.settled{background:#edf1f5;color:#536273}
+.balance-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--theme-text,#42556b);margin:14px 0 0}
+.currency-tag{display:inline-block;margin-left:5px;color:#6b7b8d;font-size:10px;font-weight:700}
+.report-group-row th{background:#eef4fa;color:#164a78;padding:9px 10px;text-transform:none;font-size:12px}
+.report-group-row th span{color:#718096;font-weight:500;margin-left:8px}
+@media print{
+ #reports .balance-sheet-section{break-inside:auto!important}
+ #reports .balance-sheet-table{min-width:0!important}
+ #reports .balance-sheet-table th,#reports .balance-sheet-table td{font-size:7.5pt!important;padding:5px 3px!important;white-space:normal!important}
+ #reports .balance-status{border:1px solid currentColor;background:transparent!important}
+ #reports .report-group-row{background:#eef4fa!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}
+@media(max-width:680px){.balance-sheet-section{padding:12px}.balance-legend{display:grid;gap:5px}}
