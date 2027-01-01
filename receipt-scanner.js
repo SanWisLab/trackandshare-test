@@ -113,7 +113,7 @@ function extract(data,options){
   while((m=DATE_RE.exec(row.text))){
    const token=m[0],value=parseDateToken(token,options.dateOrder||'DMY');if(!value)continue;
    const ctx=evidenceContext(row);
-   if(DATE_NEGATIVE.test(ctx))continue;
+   if(DATE_NEGATIVE.test(row.text))continue;
    const labelled=DATE_LABEL.test(ctx),ocr=row.confidence/100,top=row.top!==null&&row.top<.55;
    if(!labelled&&!top)continue;
    const score=(labelled?.58:.34)+ocr*.25+(top?.08:0)+(row.box?.w?Math.min(.04,row.box.w/10000):0);
@@ -127,7 +127,7 @@ function extract(data,options){
  const amountCandidates=[];
  rows.forEach(row=>{
   const ctx=evidenceContext(row);
-  if(TOTAL_NEGATIVE.test(ctx))return;
+  if(TOTAL_NEGATIVE.test(row.text))return;
   const nums=moneyCandidates(row);if(!nums.length)return;
   const labelHere=TOTAL_LABEL.test(row.text);
   const labelNear=near(row,2.8).filter(r=>TOTAL_LABEL.test(r.text)&&!TOTAL_NEGATIVE.test(r.text));
