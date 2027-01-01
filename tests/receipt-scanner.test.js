@@ -101,3 +101,14 @@ test('plain OCR text without layout does not manufacture high-confidence fields'
   assert.equal(result.amount.value, '');
   assert.equal(result.merchant.value, '');
 });
+
+
+test('does not mistake a receipt year or bare identifier for an amount', () => {
+  const result = extract(receipt([
+    line('MARKET NOVA', 10),
+    line('Receipt number 2027', 30),
+    line('Customer 998877', 60),
+    line('Receipt date 08.01.2027', 90)
+  ]));
+  assert.equal(result.amount.value, '');
+});
