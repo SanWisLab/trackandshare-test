@@ -57,7 +57,7 @@ let selectedEvent=null;
 let editingPersonalId=null,editingEventExpenseId=null,editingEventPaymentId=null;
 const money=(n,c=state.preferences.defaultCurrency||'EUR')=>new Intl.NumberFormat(undefined,{style:'currency',currency:c}).format(Number(n||0));
 const save=()=>{localStorage.setItem(KEY,JSON.stringify(state));render()};
-const applyTheme=()=>{const allowed=['ocean','midnight','forest','sand','rose'];const theme=allowed.includes(state.preferences.theme)?state.preferences.theme:'ocean';document.body.dataset.theme=theme;if($('themeSelect'))$('themeSelect').value=theme};
+const applyTheme=()=>{const allowed=['ocean','midnight','forest','sand','rose','violet','slate','sunrise'];const theme=allowed.includes(state.preferences.theme)?state.preferences.theme:'ocean';document.body.dataset.theme=theme;if($('themeSelect'))$('themeSelect').value=theme};
 const $=id=>document.getElementById(id);
 function show(view){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===view));document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view===view));}
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>show(b.dataset.view));
