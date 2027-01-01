@@ -1,7 +1,7 @@
 (function(root){
 'use strict';
 const dateRe=/\b(20\d{2})[./-](\d{1,2})[./-](\d{1,2})\b|\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/g;
-const moneyRe=/(?:€|eur)?\s*((?:\d{1,3}(?:[ .'\u00a0]\d{3})+|\d+)[,.]\d{2})\s*(?:€|eur)?/ig;
+const moneyRe=/(?:€|eur)?\s*((?:\d{1,3}(?:[ .'\u00a0]\d{3})+|\d{1,3}(?:,\d{3})+\.\d{2}|\d+)[,.]\d{2})\s*(?:€|eur)?/ig;
 const dateLabel=/\b(datum|belegdatum|kaufdatum|rechnungsdatum|transaction date|receipt date|date of purchase)\b/i;
 const dateBad=/\b(f[aä]llig|due date|expiry|expires|ablauf|g[uü]ltig bis|lieferdatum|delivery date)\b/i;
 const totalLabel=/\b(zu zahlen|zahlbetrag|endbetrag|gesamtbetrag|gesamtsumme|rechnungsbetrag|zahlungsbetrag|grand total|amount due|balance due|total due|total|summe|gesamt)\b/i;
@@ -9,7 +9,7 @@ const moneyBad=/\b(zwischen(summe)?|subtotal|netto|mwst|ust|vat|steuer|tax|gegeb
 const merchantBad=/\b(rechnung|kassenbon|kassabon|beleg|receipt|bonnr|belegnr|uid|ust|mwst|vat|tel|telefon|www\.|http|datum|date|summe|gesamt|total|betrag|eur|zahlung|karte|bar|change|r[uü]ckgeld|gegeben|steuer|tax|subtotal|zwischen|strasse|straße|gasse|platz|weg|filiale|kasse|kassierer|bediener|danke|thank you|welcome|willkommen)\b/i;
 const clean=s=>String(s||'').replace(/\s+/g,' ').trim();
 const getBox=x=>{const b=x&&x.bbox;return b&&[b.x0,b.y0,b.x1,b.y1].every(Number.isFinite)?{x0:b.x0,y0:b.y0,x1:b.x1,y1:b.y1,cy:(b.y0+b.y1)/2,h:b.y1-b.y0}:null};
-function parseAmount(raw){let s=String(raw).replace(/[^\d,.'\u00a0 ]/g,'').replace(/[\u00a0']/g,'').trim(),c=s.lastIndexOf(','),d=s.lastIndexOf('.');if(c>=0&&d>=0)s=c>d?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');else if(c>=0)s=s.replace(/\./g,'').replace(',','.');else if(d>=0&&s.length-d-1!==2)return NaN;else if(d<0)return NaN;const n=Number(s);return Number.isFinite(n)&&n>0&&n<100000?n:NaN}
+function parseAmount(raw){let s=String(raw).replace(/[^\d,.'\u00a0 ]/g,'').replace(/[\u00a0' ]/g,'').trim(),c=s.lastIndexOf(','),d=s.lastIndexOf('.');if(c>=0&&d>=0)s=c>d?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');else if(c>=0)s=s.replace(/\./g,'').replace(',','.');else if(d>=0&&s.length-d-1!==2)return NaN;else if(d<0)return NaN;const n=Number(s);return Number.isFinite(n)&&n>0&&n<100000?n:NaN}
 function extract(data){
  let lines=(Array.isArray(data&&data.lines)?data.lines:[]).map((x,i)=>({text:clean(x.text),box:getBox(x),confidence:Number(x.confidence)||0,index:i})).filter(x=>x.text);
  const positioned=lines.filter(x=>x.box),minY=positioned.length?Math.min(...positioned.map(x=>x.box.y0)):0,maxY=positioned.length?Math.max(...positioned.map(x=>x.box.y1)):1,height=Math.max(1,maxY-minY),avgH=positioned.length?positioned.reduce((n,x)=>n+x.box.h,0)/positioned.length:1;
