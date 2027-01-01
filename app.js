@@ -243,13 +243,32 @@ function render(){
  const chosenSharedCurrency=sharedSelect.value;
  const sharedEntries=reportEvents.flatMap(e=>(e.expenses||[]).filter(x=>chosenSharedCurrency==='ALL'||(x.currency||e.currency||'EUR')===chosenSharedCurrency).map(x=>({...x,eventName:e.name,eventCurrency:x.currency||e.currency||'EUR'})));
  const sharedCategoryTotals={},sharedFamilyTotals={};
- sharedEntries.forEach(x=>{
-  const amount=Number(x.amount)||0;
-  if(amount<=0)return;
-  const cat=String(x.category||'Other').trim()||'Other';
-  const payer=String(x.paidBy||'Unassigned').trim()||'Unassigned';
-  sharedCategoryTotals[cat]=(sharedCategoryTotals[cat]||0)+amount;
-  sharedFamilyTotals[payer]=(sharedFamilyTotals[payer]||0)+amount;
+ reportEvents.forEach(eventRecord=>{
+  const families=Array.isArray(eventRecord.families)?eventRecord.families:[];
+  (eventRecord.expenses||[]).forEach(expense=>{
+   const currency=expense.currency||eventRecord.currency||'EUR';
+   if(chosenSharedCurrency!=='ALL'&&currency!==chosenSharedCurrency)return;
+   const amount=Number(expense.amount)||0;
+   if(amount<=0)return;
+   const category=String(expense.category||'Other').trim()||'Other';
+   sharedCategoryTotals[category]=(sharedCategoryTotals[category]||0)+amount;
+
+   // The family pie represents each family's allocated expense share,
+   // not which family happened to pay the supplier.
+   const allocations={};
+   if(expense.allocations&&typeof expense.allocations==='object'){
+    Object.entries(expense.allocations).forEach(([family,value])=>{
+     allocations[family]=(allocations[family]||0)+(Number(value)||0);
+    });
+   }else if(families.length){
+    const split=Math.min(100,Math.max(0,Number(expense.split??eventRecord.share??50)))/100;
+    allocations[families[0]]=(allocations[families[0]]||0)+amount*split;
+    if(families[1])allocations[families[1]]=(allocations[families[1]]||0)+amount*(1-split);
+   }
+   Object.entries(allocations).forEach(([family,value])=>{
+    if(value>0)sharedFamilyTotals[family]=(sharedFamilyTotals[family]||0)+value;
+   });
+  });
  });
  const renderSharedPie=(targetId,totals,currency)=>{
   const entries=Object.entries(totals).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]),total=entries.reduce((s,[,v])=>s+v,0),target=$(targetId);
