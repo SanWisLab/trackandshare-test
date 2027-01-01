@@ -149,7 +149,7 @@ function parseReceiptText(raw){
  const rejectTotal=/\b(zwischen(summe)?|subtotal|netto|mwst|ust|vat|steuer|tax|gegeben|barzahlung|kartenzahlung|r[uü]ckgeld|change|cash|visa|mastercard|ec|trinkgeld|deposit|pfand|rabatt|discount)\b/i;
  const candidates=[];
  lines.forEach((line,index)=>{
-  if(rejectTotal.test(line))return;
+  if(rejectTotal.test(line)||/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/.test(line))return;
   moneyRe.lastIndex=0;let m;
   while((m=moneyRe.exec(line))!==null){
    const value=receiptNumber(m[1]);
