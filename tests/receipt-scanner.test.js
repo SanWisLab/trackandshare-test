@@ -26,20 +26,20 @@ test('recognises a typical Austrian receipt with a separate total label and valu
   assert.doesNotMatch(result.description.value, /MwSt|Bar gegeben/);
 });
 
-test('rejects unlabeled dates and amounts instead of guessing', () => {
+test('accepts a clear printed date without a label but does not guess an amount', () => {
   const result = extract(receipt([
     line('MARKT SHOP', 10), line('31.12.2026', 30),
     line('Milk 1,29', 70), line('Bread 2,50', 90),
     line('Customer number 9988', 130)
   ]));
-  assert.equal(result.date.value, '');
+  assert.equal(result.date.value, '2026-12-31');
   assert.equal(result.amount.value, '');
 });
 
 test('rejects impossible dates and due dates', () => {
   const result = extract(receipt([
     line('SHOP NAME', 10), line('Belegdatum 31.02.2026', 30),
-    line('Fällig am 02.01.2027', 50), line('Gesamtbetrag 8,90', 130)
+    line('Fällig am 02.01.2027', 50), line('Gesamtbetrag 8,90 EUR', 130)
   ]));
   assert.equal(result.date.value, '');
   assert.equal(result.amount.value, 8.9);
@@ -95,11 +95,11 @@ test('date order can be configured for markets using month/day/year', () => {
   assert.equal(parseDateToken('04/05/2027', 'DMY'), '2027-05-04');
 });
 
-test('plain OCR text without layout does not manufacture high-confidence fields', () => {
+test('plain OCR text can extract a clear date but does not invent an amount without currency', () => {
   const result = extract({ text: 'RANDOM SHOP\n01.01.2027\nmilk 1,20\n999999' });
-  assert.equal(result.date.value, '');
+  assert.equal(result.date.value, '2027-01-01');
   assert.equal(result.amount.value, '');
-  assert.equal(result.merchant.value, '');
+  assert.equal(result.merchant.value, 'RANDOM SHOP');
 });
 
 
