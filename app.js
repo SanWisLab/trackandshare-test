@@ -68,6 +68,7 @@ function payerDisplayName(expense){
  const legacy=String(expense.paidBy||'').trim();
  return legacy?'Unassigned (legacy: '+legacy+')':'Unassigned';
 }
+function reportGroupLabel(x,mode,shared=false){if(mode==='month'){const m=String(x.date||'').slice(0,7);if(!/^\d{4}-\d{2}$/.test(m))return 'Undated';const [y,n]=m.split('-').map(Number);return new Date(y,n-1,1).toLocaleDateString(undefined,{month:'long',year:'numeric'})}if(mode==='category')return x.category||'Other';if(mode==='person')return shared?(x.paidBy||'Unassigned'):payerDisplayName(x);return x.date||'Undated'}
 function renderFamily(){
  const admin=isFamilyAdmin(),me=currentMember();
  $('familyNameInput').value=state.family.name||state.family.familyName||'';
@@ -196,7 +197,10 @@ function render(){
  const monthSelect=$('reportMonth'),oldMonth=monthSelect.value,months=[...new Set(currencyExpenses.map(x=>(x.date||'').slice(0,7)).filter(Boolean))].sort().reverse();
  monthSelect.innerHTML='<option value="ALL">All months</option>'+months.map(m=>'<option value="'+m+'">'+m+'</option>').join('');
  monthSelect.value=months.includes(oldMonth)?oldMonth:'ALL';
- const reportRows=currencyExpenses.filter(x=>monthSelect.value==='ALL'||(x.date||'').slice(0,7)===monthSelect.value).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.description)+'</td><td>'+esc(x.category)+'</td><td>'+esc(payerDisplayName(x))+'</td><td class="num">'+money(x.amount,x.currency)+'</td></tr>').join('');
+ const personalGroupMode=$('reportPersonalGroupBy').value||'date';
+  const groupedRows=(items,mode,shared=false)=>{const groups=new Map();items.forEach(x=>{const label=reportGroupLabel(x,mode,shared);if(!groups.has(label))groups.set(label,[]);groups.get(label).push(x)});let entries=[...groups.entries()];entries.sort((a,b)=>mode==='date'||mode==='month'?String(b[1][0].date||'').localeCompare(String(a[1][0].date||'')):a[0].localeCompare(b[0]));return entries.map(([label,rows])=>'<tr class="report-group-row"><th colspan="'+(shared?6:5)+'">'+esc(label)+' <span>· '+rows.length+' '+(rows.length===1?'entry':'entries')+'</span></th></tr>'+rows.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(x=>shared?'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.eventName)+'</td><td>'+esc(x.description)+'</td><td>'+esc(x.category||'Other')+'</td><td>'+esc(x.paidBy)+'</td><td class="num">'+money(x.amount,x.eventCurrency)+'</td></tr>':'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.description)+'</td><td>'+esc(x.category)+'</td><td>'+esc(payerDisplayName(x))+'</td><td class="num">'+money(x.amount,x.currency)+'</td></tr>').join('')).join('')};
+  const personalMonthEntries=currencyExpenses.filter(x=>monthSelect.value==='ALL'||(x.date||'').slice(0,7)===monthSelect.value);
+  const reportRows=groupedRows(personalMonthEntries,personalGroupMode,false);
  $('reportExpenseRows').innerHTML=reportRows||'<tr><td colspan="5">No expenses for the selected month.</td></tr>';
  $('reportCurrencyNote').textContent=selectedCurrency==='ALL'&&currencies.length>1?'Multiple currencies are kept separate. Select a single currency to view comparable pie charts and member totals.':'Report amounts use the selected expense currency; no currency conversion is applied.';
  const reportEvents=state.events.map(e=>({...e,expenses:(e.expenses||[]).filter(x=>(!fromDate||x.date>=fromDate)&&(!toDate||x.date<=toDate))})).filter(e=>e.expenses.length);
@@ -228,7 +232,7 @@ function render(){
   });
  });
  $('sharedSettlementRows').innerHTML=settlementRows.join('')||'<tr><td colspan="5">No shared event expenses in this date range.</td></tr>';
- $('sharedExpenseRows').innerHTML=sharedEntries.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.eventName)+'</td><td>'+esc(x.description)+'</td><td>'+esc(x.category||'Other')+'</td><td>'+esc(x.paidBy)+'</td><td class="num">'+money(x.amount,x.eventCurrency)+'</td></tr>').join('')||'<tr><td colspan="6">No shared expenses in this date range.</td></tr>';
+ $('sharedExpenseRows').innerHTML=groupedRows(sharedEntries,$('reportSharedGroupBy').value||'date',true)||'<tr><td colspan="6">No shared expenses in this date range.</td></tr>';
  $('eventReportRows').innerHTML=state.events.flatMap(e=>{const t=eventTotals(e);return e.families.map(f=>`<tr><td>${esc(e.name)}</td><td>${esc(f)}</td><td>${money(t.paid[f]||0)}</td><td>${money(t.allocation[f]||0)}</td><td>${money(t.net[f]||0)}</td></tr>`)}).join('')||'<tr><td colspan="5">No event data yet.</td></tr>';
  document.querySelectorAll('[data-event]').forEach(b=>b.onclick=()=>openEvent(b.dataset.event));
  document.querySelectorAll('[data-invite-event]').forEach(b=>b.onclick=()=>{const event=state.events.find(x=>x.id===b.dataset.inviteEvent);if(event)openEventInvitation(event)});
@@ -355,9 +359,36 @@ $('reportFrom').onchange=()=>render();
 $('reportTo').onchange=()=>render();
 $('clearReportDates').onclick=()=>{$('reportFrom').value='';$('reportTo').value='';render()};
 $('reportMonth').onchange=()=>render();
+const reportScope=$('reportScope');
+$('reportPersonalGroupBy').value=state.preferences.reportPersonalGroupBy||'date';
+$('reportSharedGroupBy').value=state.preferences.reportSharedGroupBy||'date';
+$('reportPersonalGroupBy').onchange=()=>{state.preferences.reportPersonalGroupBy=$('reportPersonalGroupBy').value;save();render()};
+$('reportSharedGroupBy').onchange=()=>{state.preferences.reportSharedGroupBy=$('reportSharedGroupBy').value;save();render()};
+$('reportScope').onchange=()=>{document.body.dataset.reportScope=reportScope.value};
+const xmlEscape=value=>String(value??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+const makeSheet=(name,rows)=>'<Worksheet ss:Name="'+xmlEscape(name)+'"><Table>'+rows.map(row=>'<Row>'+row.map(value=>{const numeric=typeof value==='number'&&Number.isFinite(value);return '<Cell><Data ss:Type="'+(numeric?'Number':'String')+'">'+xmlEscape(value)+'</Data></Cell>'}).join('')+'</Row>').join('')+'</Table></Worksheet>';
+$('exportReportExcel').onclick=()=>{
+ const scope=$('reportScope').value,from=$('reportFrom').value,to=$('reportTo').value,personalCurrency=$('reportCurrency').value,sharedCurrency=$('sharedReportCurrency').value;
+ const personal=state.personal.filter(x=>(!from||x.date>=from)&&(!to||x.date<=to)&&(personalCurrency==='ALL'||(x.currency||state.preferences.defaultCurrency||'EUR')===personalCurrency)&&($('reportMonth').value==='ALL'||(x.date||'').slice(0,7)===$('reportMonth').value));
+ const shared=state.events.flatMap(e=>(e.expenses||[]).filter(x=>(!from||x.date>=from)&&(!to||x.date<=to)&&(sharedCurrency==='ALL'||(x.currency||e.currency||'EUR')===sharedCurrency)).map(x=>({...x,eventName:e.name,eventCurrency:x.currency||e.currency||'EUR'})));
+ const orderByGroup=(items,mode,isShared=false)=>items.slice().sort((a,b)=>{const ka=reportGroupLabel(a,mode,isShared),kb=reportGroupLabel(b,mode,isShared);return (mode==='date'||mode==='month'?String(b.date||'').localeCompare(String(a.date||'')):ka.localeCompare(kb))||(b.date||'').localeCompare(a.date||'')});
+ const sheets=[['Report Summary',[['Report scope',scope==='shared'?'Shared events only':scope==='personal'?'Personal expenses only':'Combined · private use only'],['Date range',(from||'Beginning')+' to '+(to||'Today')],['Generated',new Date().toLocaleString()],['Privacy','Personal expenses are included only when the selected scope is Personal or Combined.']]]];
+ if(scope!=='shared')sheets.push(['Personal Expenses',[['Group','Date','Description','Category','Paid by','Currency','Amount'],...orderByGroup(personal,$('reportPersonalGroupBy').value||'date').map(x=>[reportGroupLabel(x,$('reportPersonalGroupBy').value||'date'),x.date||'',x.description||'',x.category||'Other',payerDisplayName(x),x.currency||state.preferences.defaultCurrency||'EUR',Number(x.amount)||0])]]);
+ if(scope!=='personal'){
+  const sharedRows=[['Group','Date','Event','Description','Category','Paid by family','Currency','Amount'],...orderByGroup(shared,$('reportSharedGroupBy').value||'date',true).map(x=>[reportGroupLabel(x,$('reportSharedGroupBy').value||'date',true),x.date||'',x.eventName||'',x.description||'',x.category||'Other',x.paidBy||'',x.eventCurrency,Number(x.amount)||0])];
+  sheets.push(['Shared Expenses',sharedRows]);
+  const settlements=[['Event','Family','Paid','Allocated share','Received','Sent','Net','Currency']];
+  state.events.forEach(e=>{const expenses=(e.expenses||[]).filter(x=>(!from||x.date>=from)&&(!to||x.date<=to)&&(sharedCurrency==='ALL'||(x.currency||e.currency||'EUR')===sharedCurrency));const currencies=[...new Set(expenses.map(x=>x.currency||e.currency||'EUR'))];currencies.forEach(cur=>{const totals=eventTotals({...e,expenses:expenses.filter(x=>(x.currency||e.currency||'EUR')===cur)});e.families.forEach(f=>settlements.push([e.name,f,totals.paid[f]||0,totals.allocation[f]||0,totals.received[f]||0,totals.sent[f]||0,totals.net[f]||0,cur]))})});
+  sheets.push(['Settlements',settlements]);
+ }
+ const workbook='<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'+sheets.map(([name,rows])=>makeSheet(name,rows)).join('')+'</Workbook>';
+ const blob=new Blob([workbook],{type:'application/vnd.ms-excel;charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='TrackAndShare-'+scope+'-report.xls';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+};
 $('printReport').onclick=()=>{
- document.body.classList.add('printing-report');
- const cleanup=()=>document.body.classList.remove('printing-report');
+ const scope=$('reportScope').value;
+ document.body.classList.remove('report-scope-personal','report-scope-shared','report-scope-combined');
+ document.body.classList.add('printing-report','report-scope-'+scope);
+ const cleanup=()=>document.body.classList.remove('printing-report','report-scope-personal','report-scope-shared','report-scope-combined');
  window.addEventListener('afterprint',cleanup,{once:true});
  window.print();
  setTimeout(cleanup,1500);
