@@ -94,7 +94,7 @@ function loadReceiptOcr(form){
   document.head.appendChild(script);
  });
 }
-function getReceiptWorker(T,form){
+function getReceiptWorker(T,form,runId){
  if(receiptWorkerPromise)return receiptWorkerPromise;
  receiptOcrStatus(form,'Step 2 of 3 · Downloading English and German reading data…');
  receiptWorkerPromise=T.createWorker('eng+deu',1,{
@@ -122,7 +122,7 @@ function clearReceiptScanner(form){
  function renderReceiptReview(form,parsed){
   const host=form.querySelector('[data-receipt-review]');if(!host)return;host.replaceChildren();
   const labels={date:'Date',amount:'Total amount',merchant:'Shop / merchant',description:'Items / description'},rows=[];
-  Object.keys(labels).forEach(key=>{const f=parsed[key];if(!f||!f.candidates)return;f.candidates.forEach(candidate=>{const value=key==='amount'?Number(candidate.value).toFixed(2):String(candidate.value),row=document.createElement('div');row.className='receipt-candidate';const detail=document.createElement('span');detail.textContent=labels[key]+': '+value+' · '+Math.round(candidate.confidence*100)+'% confidence';const evidence=document.createElement('small');evidence.textContent='Read from: '+candidate.evidence;const use=document.createElement('button');use.type='button';use.className='secondary';use.textContent='Use';use.dataset.receiptField=key;use.dataset.receiptValue=value;row.append(detail,evidence,use);rows.push(row)})});
+  Object.keys(labels).forEach(key=>{const f=parsed[key];if(!f||!f.candidates)return;f.candidates.forEach(candidate=>{const value=key==='amount'?Number(candidate.value).toFixed(2):String(candidate.value),row=document.createElement('div');row.className='receipt-candidate';const detail=document.createElement('span');detail.textContent=labels[key]+': '+value+' · '+Math.round(candidate.confidence*100)+'% match score';const evidence=document.createElement('small');evidence.textContent='Read from: '+candidate.evidence;const use=document.createElement('button');use.type='button';use.className='secondary';use.textContent='Use';use.dataset.receiptField=key;use.dataset.receiptValue=value;row.append(detail,evidence,use);rows.push(row)})});
   if(!rows.length)return;const heading=document.createElement('strong');heading.textContent='Review other detected candidates';host.append(heading,...rows);
   host.querySelectorAll('[data-receipt-field]').forEach(button=>button.addEventListener('click',()=>{const control=form.elements[button.dataset.receiptField];if(control)control.value=button.dataset.receiptValue}));
  }
@@ -145,7 +145,7 @@ function clearReceiptScanner(form){
   receiptOcrStatus(form,'Step 1 of 3 · Starting the receipt reader…');
   const started=Date.now(),slowNotice=setTimeout(()=>{if(scan.disabled)receiptOcrStatus(form,'Still preparing the reader. The first scan downloads OCR and language files; keep this page open. If this message does not change, check your internet connection and reload.')},25000);
   try{
-   const T=await loadReceiptOcr(form),worker=await getReceiptWorker(T,form);
+   const T=await loadReceiptOcr(form),worker=await getReceiptWorker(T,form,runId);
    receiptOcrStatus(form,'Step 3 of 3 · Reading the receipt image…');
    const result=await worker.recognize(file);
     if(form.dataset.receiptScanRun!==runId)return;
