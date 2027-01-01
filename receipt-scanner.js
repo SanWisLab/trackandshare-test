@@ -166,6 +166,7 @@ function extract(data,options){
  // printed wording and order; filter tax, total, payment and receipt metadata.
  const items=[];
  rows.forEach(r=>{
+  DATE_RE.lastIndex=0;
   if(r.text.length<3||r.text.length>120||ITEM_NEGATIVE.test(r.text)||DATE_RE.test(r.text))return;
   const nums=moneyCandidates(r);
   const hasCurrency=/€|eur|usd|gbp|chf|£|\$|₹|pln|czk|sek|nok|dkk|huf|cad|aud/i.test(r.text);
