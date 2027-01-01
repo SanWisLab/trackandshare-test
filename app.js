@@ -81,16 +81,34 @@ function resolveExpenseCategory(formData){
  return category;
 }
 let receiptWorkerPromise=null;
-function loadReceiptOcr(){
+function receiptOcrStatus(form,message){const status=form.querySelector('[data-receipt-status]');if(status)status.textContent=message}
+function loadReceiptOcr(form){
  if(window.Tesseract)return Promise.resolve(window.Tesseract);
+ receiptOcrStatus(form,'Step 1 of 3 · Downloading the receipt-reading engine…');
  return new Promise((resolve,reject)=>{
   const existing=document.querySelector('script[data-receipt-ocr]');
-  if(existing){existing.addEventListener('load',()=>resolve(window.Tesseract),{once:true});existing.addEventListener('error',()=>reject(new Error('OCR library could not be loaded.')),{once:true});return}
+  if(existing){existing.addEventListener('load',()=>window.Tesseract?resolve(window.Tesseract):reject(new Error('The OCR library loaded but did not initialise.')),{once:true});existing.addEventListener('error',()=>reject(new Error('Could not download the OCR engine. Check your internet connection and reload the page.')),{once:true});return}
   const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';script.async=true;script.dataset.receiptOcr='true';
-  script.onload=()=>window.Tesseract?resolve(window.Tesseract):reject(new Error('OCR library did not initialise.'));
-  script.onerror=()=>reject(new Error('Could not download the OCR engine. Check your internet connection and try again.'));
+  script.onload=()=>window.Tesseract?resolve(window.Tesseract):reject(new Error('The OCR library loaded but did not initialise.'));
+  script.onerror=()=>reject(new Error('Could not download the OCR engine. Check your internet connection and reload the page.'));
   document.head.appendChild(script);
  });
+}
+function getReceiptWorker(T,form){
+ if(receiptWorkerPromise)return receiptWorkerPromise;
+ receiptOcrStatus(form,'Step 2 of 3 · Downloading English and German reading data…');
+ receiptWorkerPromise=T.createWorker('eng+deu',1,{
+  langPath:'https://tessdata.projectnaptha.com/4.0.0',
+  logger:m=>{
+   if(!m)return;const p=Number.isFinite(m.progress)?' '+Math.round(m.progress*100)+'%':'';
+   if(m.status==='loading tesseract core')receiptOcrStatus(form,'Step 2 of 3 · Preparing the OCR engine…');
+   else if(m.status==='loading language traineddata')receiptOcrStatus(form,'Step 2 of 3 · Downloading English and German reading data…'+p);
+   else if(m.status==='initializing api')receiptOcrStatus(form,'Step 2 of 3 · Initialising the receipt reader…');
+   else if(m.status==='recognizing text')receiptOcrStatus(form,'Step 3 of 3 · Reading the receipt…'+p);
+   else if(m.status)receiptOcrStatus(form,m.status+p);
+  }
+ }).catch(error=>{receiptWorkerPromise=null;throw error});
+ return receiptWorkerPromise;
 }
 function receiptDateFromText(text){
  const iso=text.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
@@ -99,56 +117,49 @@ function receiptDateFromText(text){
  if(local){const d=Number(local[1]),m=Number(local[2]);let y=Number(local[3]);if(y<100)y+=y<70?2000:1900;if(m>=1&&m<=12&&d>=1&&d<=31)return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0')}
  return '';
 }
-function receiptNumber(raw){
- let s=String(raw||'').replace(/[^\d,.-]/g,'').trim();if(!s)return NaN;
- if(s.includes(',')&&s.includes('.')){if(s.lastIndexOf(',')>s.lastIndexOf('.'))s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/,/g,'')}
- else if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');
- const n=Number(s);return Number.isFinite(n)?n:NaN;
-}
+function receiptNumber(raw){let s=String(raw||'').replace(/[^\d,.-]/g,'').trim();if(!s)return NaN;if(s.includes(',')&&s.includes('.')){if(s.lastIndexOf(',')>s.lastIndexOf('.'))s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/,/g,'')}else if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const n=Number(s);return Number.isFinite(n)?n:NaN}
 function classifyReceipt(text){
- const t=String(text||'').toLowerCase();
- const rules=[
-  ['Transport',/\b(tank(en)?|diesel|petrol|gasoline|benzin|kraftstoff|fuel|parking|parkgeb[uü]hr|garage|taxi|uber|bus|train|bahn|ticket|vignette|maut)\b/],
-  ['Travel',/\b(hotel|hostel|booking|accommodation|unterkunft|flug|flight|airline|airport|reise|travel|zimmer|n[aä]chtigung)\b/],
-  ['Restaurants',/\b(restaurant|cafe|café|coffee|kaffee|pizza|burger|menu|men[uü]|gastst[aä]tte|imbiss|bar\b|food service)\b/],
-  ['Utilities',/\b(strom|electricity|electric|gas bill|water bill|wasser|internet|telekom|heizung|utility)\b/],
-  ['Housing',/\b(miete|rent|mortgage|wohnung|hausverwaltung|property)\b/],
-  ['Groceries',/\b(supermarkt|lebensmittel|grocery|groceries|billa|spars?|hofer|lidl|aldi|rewe|milk|bread|brot|obst|gem[uü]se|fleisch|cheese|käse)\b/]
- ];
- for(const [category,re] of rules)if(re.test(t))return category;
- return 'Other';
+ const t=String(text||'').toLowerCase(),rules=[
+ ['Transport',/\b(tank(en)?|diesel|petrol|gasoline|benzin|kraftstoff|fuel|parking|parkgeb[uü]hr|garage|taxi|uber|bus|train|bahn|ticket|vignette|maut)\b/],
+ ['Travel',/\b(hotel|hostel|booking|accommodation|unterkunft|flug|flight|airline|airport|reise|travel|zimmer|n[aä]chtigung)\b/],
+ ['Restaurants',/\b(restaurant|cafe|café|coffee|kaffee|pizza|burger|menu|men[uü]|gastst[aä]tte|imbiss|bar\b|food service)\b/],
+ ['Utilities',/\b(strom|electricity|electric|gas bill|water bill|wasser|internet|telekom|heizung|utility)\b/],
+ ['Housing',/\b(miete|rent|mortgage|wohnung|hausverwaltung|property)\b/],
+ ['Groceries',/\b(supermarkt|lebensmittel|grocery|groceries|billa|spars?|hofer|lidl|aldi|rewe|milk|bread|brot|obst|gem[uü]se|fleisch|cheese|käse)\b/]];
+ for(const [category,re] of rules)if(re.test(t))return category;return 'Other';
 }
 function parseReceiptText(raw){
- const lines=String(raw||'').split(/\r?\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
- const date=receiptDateFromText(raw);
+ const lines=String(raw||'').split(/\r?\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean),date=receiptDateFromText(raw);
  const totalLine=lines.filter(line=>/\b(total|summe|gesamt|endbetrag|zu zahlen|zahlbetrag|amount due|grand total|betrag)\b/i.test(line));
- const moneyRe=/(?:€|eur|chf|usd)?\s*(\d{1,3}(?:[ .]\d{3})*(?:[,.]\d{2})|\d+[,.]\d{2})\s*(?:€|eur|chf|usd)?/ig;
- const candidates=[];
- for(const line of (totalLine.length?totalLine:lines)){let m;moneyRe.lastIndex=0;while((m=moneyRe.exec(line))!==null){const value=receiptNumber(m[1]);if(Number.isFinite(value)&&value>0&&value<100000)candidates.push({value,line})}}
- let amount=null;
- if(candidates.length)amount=(totalLine.length?candidates[candidates.length-1]:candidates.sort((a,b)=>b.value-a.value)[0]).value;
+ const moneyRe=/(?:€|eur|chf|usd)?\s*(\d{1,3}(?:[ .]\d{3})*(?:[,.]\d{2})|\d+[,.]\d{2})\s*(?:€|eur|chf|usd)?/ig,candidates=[];
+ for(const line of(totalLine.length?totalLine:lines)){let m;moneyRe.lastIndex=0;while((m=moneyRe.exec(line))!==null){const value=receiptNumber(m[1]);if(Number.isFinite(value)&&value>0&&value<100000)candidates.push({value,line})}}
+ const amount=candidates.length?(totalLine.length?candidates[candidates.length-1]:candidates.sort((a,b)=>b.value-a.value)[0]).value:null;
  const excluded=/\b(rechnung|kassenbon|kassabon|beleg|receipt|bonnr|belegnr|uid|ust|mwst|vat|tel|telefon|www\.|http|datum|date|summe|gesamt|total|betrag|eur|zahlung|karte|bar|change|r[uü]ckgeld)\b/i;
  const merchant=lines.slice(0,7).find(line=>/[A-Za-zÄÖÜäöüß]/.test(line)&&line.length>2&&!excluded.test(line)&&!/\d{4,}/.test(line))||'';
- const itemLines=lines.filter(line=>/[A-Za-zÄÖÜäöüß]{3}/.test(line)&&!excluded.test(line)&&!/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/.test(line)&&line!==merchant&&line.length<90).slice(0,5);
- const category=classifyReceipt([merchant,...itemLines,raw].join(' '));
- return {date,amount,merchant,items:itemLines,category};
+ const items=lines.filter(line=>/[A-Za-zÄÖÜäöüß]{3}/.test(line)&&!excluded.test(line)&&!line.match(/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/)&&line!==merchant&&line.length<90).slice(0,5);
+ return {date,amount,merchant,items,category:classifyReceipt([merchant,...items,raw].join(' '))};
 }
 function setupReceiptScanner(formId){
  const form=$(formId);if(!form)return;
- const fileInput=form.querySelector('[data-receipt-file]'),preview=form.querySelector('[data-receipt-preview]'),scan=form.querySelector('[data-receipt-scan]'),status=form.querySelector('[data-receipt-status]');
- if(!fileInput||!scan||!status)return;
+ const fileInput=form.querySelector('[data-receipt-file]'),preview=form.querySelector('[data-receipt-preview]'),scan=form.querySelector('[data-receipt-scan]');
+ if(!fileInput||!scan)return;
+ scan.disabled=true;scan.textContent='① Choose a receipt image first';
  fileInput.addEventListener('change',()=>{
-  const file=fileInput.files&&fileInput.files[0];if(!file)return;
-  if(!file.type.startsWith('image/')){status.textContent='Please choose an image file.';return}
-  preview.src=URL.createObjectURL(file);preview.hidden=false;status.textContent='Receipt ready. Select Scan receipt to read it.';
+  const file=fileInput.files&&fileInput.files[0];
+  if(!file){scan.disabled=true;scan.textContent='① Choose a receipt image first';return}
+  if(!file.type.startsWith('image/')){receiptOcrStatus(form,'Please choose an image file (JPG, PNG or WebP).');fileInput.value='';scan.disabled=true;scan.textContent='① Choose a receipt image first';return}
+  if(preview){if(preview.dataset.objectUrl)URL.revokeObjectURL(preview.dataset.objectUrl);preview.src=URL.createObjectURL(file);preview.dataset.objectUrl=preview.src;preview.hidden=false}
+  scan.disabled=false;scan.textContent='② SCAN RECEIPT & FILL EXPENSE DETAILS';scan.classList.add('receipt-scan-ready');
+  receiptOcrStatus(form,'Receipt selected. Now tap the large Scan receipt button below.');
  });
  scan.addEventListener('click',async()=>{
-  const file=fileInput.files&&fileInput.files[0];if(!file){status.textContent='Take a photo or choose a receipt first.';return}
-  scan.disabled=true;status.textContent='Loading receipt reader…';
+  const file=fileInput.files&&fileInput.files[0];if(!file){receiptOcrStatus(form,'First take a photo or choose a receipt image above.');return}
+  scan.disabled=true;scan.textContent='Preparing receipt reader…';scan.classList.add('is-scanning');
+  receiptOcrStatus(form,'Step 1 of 3 · Starting the receipt reader…');
+  const started=Date.now(),slowNotice=setTimeout(()=>{if(scan.disabled)receiptOcrStatus(form,'Still preparing the reader. The first scan downloads OCR and language files; keep this page open. If this message does not change, check your internet connection and reload.')},25000);
   try{
-   const T=await loadReceiptOcr();
-   if(!receiptWorkerPromise)receiptWorkerPromise=T.createWorker('eng+de',1);
-   const worker=await receiptWorkerPromise;status.textContent='Reading receipt… this can take a little while.';
+   const T=await loadReceiptOcr(form),worker=await getReceiptWorker(T,form);
+   receiptOcrStatus(form,'Step 3 of 3 · Reading the receipt image…');
    const result=await worker.recognize(file),parsed=parseReceiptText(result.data.text||'');
    if(parsed.merchant)form.elements.merchant.value=parsed.merchant;
    if(parsed.items.length)form.elements.description.value=parsed.items.slice(0,3).join(', ');
@@ -156,15 +167,13 @@ function setupReceiptScanner(formId){
    if(parsed.amount!==null)form.elements.amount.value=parsed.amount.toFixed(2);
    if(parsed.date)form.elements.date.value=parsed.date;
    const categorySelect=form.querySelector('select[name="category"]'),customInput=form.elements.categoryCustom;
-   if(categorySelect&&[...categorySelect.options].some(o=>o.value===parsed.category)){categorySelect.value=parsed.category;if(customInput)customInput.value=''}
-   else if(customInput)customInput.value=parsed.category;
+   if(categorySelect&&[...categorySelect.options].some(o=>o.value===parsed.category)){categorySelect.value=parsed.category;if(customInput)customInput.value=''}else if(customInput)customInput.value=parsed.category;
    const found=[parsed.merchant?'shop':'',parsed.items.length?'items':'',parsed.amount!==null?'total':'',parsed.date?'date':''].filter(Boolean);
-   status.textContent=(found.length?'Suggested '+found.join(', ')+'. ':'No reliable fields found. ')+(parsed.category?'Suggested category: '+parsed.category+'. ':'')+'Please check every field against the receipt before saving.';
-  }catch(error){status.textContent=(error&&error.message?error.message:'Receipt scan failed.')+' You can still enter the details manually.'}
-  finally{scan.disabled=false}
+   receiptOcrStatus(form,(found.length?'Scan complete in '+Math.max(1,Math.round((Date.now()-started)/1000))+'s. Suggested '+found.join(', ')+'. ':'Scan finished, but no reliable fields were recognised. ')+(parsed.category?'Suggested category: '+parsed.category+'. ':'')+'Please check every field against the receipt before saving.');
+  }catch(error){receiptWorkerPromise=null;receiptOcrStatus(form,'Receipt scan could not start: '+(error&&error.message?error.message:'Unknown OCR error')+'. Check your internet connection, reload the page and try again. You can also enter the details manually.')}
+  finally{clearTimeout(slowNotice);scan.disabled=false;scan.classList.remove('is-scanning');scan.textContent='↻ SCAN ANOTHER / RETRY'}
  });
 }
-
 
 function show(view){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===view));document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view===view));}
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>show(b.dataset.view));
