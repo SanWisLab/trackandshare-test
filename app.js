@@ -153,7 +153,7 @@ function clearReceiptScanner(form){
     const applyIfEmpty=(name,field,format)=>{const control=form.elements[name];if(control&&field.value&&!String(control.value||'').trim())control.value=format?format(field.value):field.value};
     applyIfEmpty('merchant',parsed.merchant);applyIfEmpty('description',parsed.description);applyIfEmpty('amount',parsed.amount,v=>Number(v).toFixed(2));applyIfEmpty('date',parsed.date);
     const categorySelect=form.querySelector('select[name="category"]'),customInput=form.elements.categoryCustom;
-    if(categorySelect&&parsed.category&&[...categorySelect.options].some(o=>o.value===parsed.category)&&!categorySelect.value){categorySelect.value=parsed.category;if(customInput)customInput.value=''}
+    if(categorySelect&&parsed.category&&[...categorySelect.options].some(o=>o.value===parsed.category)){categorySelect.value=parsed.category;if(customInput)customInput.value=''}
     else if(customInput&&parsed.category!=='Other'&&!customInput.value)customInput.value=parsed.category;
     renderReceiptReview(form,parsed);
     const found=['date','amount','merchant','description'].filter(k=>parsed[k]&&parsed[k].value),missing=['date','amount','merchant','description'].filter(k=>!parsed[k]||!parsed[k].value);
