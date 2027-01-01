@@ -80,7 +80,7 @@ function resolveExpenseCategory(formData){
  }
  return category;
 }
-let receiptWorkerPromise=null;
+let receiptWorkerPromise=null,receiptActiveForm=null;
 function receiptOcrStatus(form,message){const status=form.querySelector('[data-receipt-status]');if(status)status.textContent=message}
 function loadReceiptOcr(form){
  if(window.Tesseract)return Promise.resolve(window.Tesseract);
@@ -96,22 +96,22 @@ function loadReceiptOcr(form){
 }
 function getReceiptWorker(T,form,runId){
  if(receiptWorkerPromise)return receiptWorkerPromise;
- receiptOcrStatus(form,'Step 2 of 3 · Downloading English and German reading data…');
+ receiptOcrStatus(receiptActiveForm,'Step 2 of 3 · Downloading English and German reading data…');
  receiptWorkerPromise=T.createWorker('eng+deu',1,{
   langPath:'https://tessdata.projectnaptha.com/4.0.0',
   logger:m=>{
    if(!m)return;const p=Number.isFinite(m.progress)?' '+Math.round(m.progress*100)+'%':'';
-   if(m.status==='loading tesseract core')receiptOcrStatus(form,'Step 2 of 3 · Preparing the OCR engine…');
-   else if(m.status==='loading language traineddata')receiptOcrStatus(form,'Step 2 of 3 · Downloading English and German reading data…'+p);
-   else if(m.status==='initializing api')receiptOcrStatus(form,'Step 2 of 3 · Initialising the receipt reader…');
-   else if(m.status==='recognizing text')receiptOcrStatus(form,'Step 3 of 3 · Reading the receipt…'+p);
-   else if(m.status)receiptOcrStatus(form,m.status+p);
+   if(m.status==='loading tesseract core')receiptOcrStatus(receiptActiveForm,'Step 2 of 3 · Preparing the OCR engine…');
+   else if(m.status==='loading language traineddata')receiptOcrStatus(receiptActiveForm,'Step 2 of 3 · Downloading English and German reading data…'+p);
+   else if(m.status==='initializing api')receiptOcrStatus(receiptActiveForm,'Step 2 of 3 · Initialising the receipt reader…');
+   else if(m.status==='recognizing text')receiptOcrStatus(receiptActiveForm,'Step 3 of 3 · Reading the receipt…'+p);
+   else if(m.status)receiptOcrStatus(receiptActiveForm,m.status+p);
   }
  }).catch(error=>{receiptWorkerPromise=null;throw error});
  return receiptWorkerPromise;
 }
 function clearReceiptScanner(form){
-  if(!form)return;form.dataset.receiptScanRun=String((Number(form.dataset.receiptScanRun)||0)+1);
+  if(!form)return;if(receiptActiveForm===form)receiptActiveForm=null;form.dataset.receiptScanRun=String((Number(form.dataset.receiptScanRun)||0)+1);
   const fileInput=form.querySelector('[data-receipt-file]'),preview=form.querySelector('[data-receipt-preview]'),scan=form.querySelector('[data-receipt-scan]'),review=form.querySelector('[data-receipt-review]');
   if(fileInput)fileInput.value='';
   if(preview){if(preview.dataset.objectUrl)URL.revokeObjectURL(preview.dataset.objectUrl);delete preview.dataset.objectUrl;preview.removeAttribute('src');preview.hidden=true}
@@ -159,7 +159,7 @@ function clearReceiptScanner(form){
     const found=['date','amount','merchant','description'].filter(k=>parsed[k]&&parsed[k].value),missing=['date','amount','merchant','description'].filter(k=>!parsed[k]||!parsed[k].value);
     receiptOcrStatus(form,(found.length?'Scan complete in '+Math.max(1,Math.round((Date.now()-started)/1000))+'s. Confident suggestions: '+found.join(', ')+'. ':'Scan complete. No field met the confidence threshold. ')+(missing.length?'Please review and enter/check: '+missing.join(', ')+'. ':'')+(parsed.layoutAvailable?' Layout-aware extraction was used.':' Layout data was unavailable, so uncertain values were not auto-filled.')+' Nothing is saved until you submit the form.');
   }catch(error){if(form.dataset.receiptScanRun!==runId)return;receiptWorkerPromise=null;receiptOcrStatus(form,'Receipt scan could not start: '+(error&&error.message?error.message:'Unknown OCR error')+'. Check your internet connection, reload the page and try again. You can also enter the details manually.')}
-  finally{clearTimeout(slowNotice);if(form.dataset.receiptScanRun===runId){scan.disabled=false;scan.classList.remove('is-scanning');scan.textContent='↻ SCAN ANOTHER / RETRY'}}
+  finally{clearTimeout(slowNotice);if(receiptActiveForm===form&&form.dataset.receiptScanRun===runId)receiptActiveForm=null;if(form.dataset.receiptScanRun===runId){scan.disabled=false;scan.classList.remove('is-scanning');scan.textContent='↻ SCAN ANOTHER / RETRY'}}
  });
 }
 
