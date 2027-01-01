@@ -100,7 +100,7 @@ function getReceiptWorker(T,form,runId){
  receiptWorkerPromise=T.createWorker('eng+deu',1,{
   langPath:'https://tessdata.projectnaptha.com/4.0.0',
   logger:m=>{
-   if(!m)return;const p=Number.isFinite(m.progress)?' '+Math.round(m.progress*100)+'%':'';
+   if(!receiptActiveForm||!m)return;const p=Number.isFinite(m.progress)?' '+Math.round(m.progress*100)+'%':'';
    if(m.status==='loading tesseract core')receiptOcrStatus(receiptActiveForm,'Step 2 of 3 · Preparing the OCR engine…');
    else if(m.status==='loading language traineddata')receiptOcrStatus(receiptActiveForm,'Step 2 of 3 · Downloading English and German reading data…'+p);
    else if(m.status==='initializing api')receiptOcrStatus(receiptActiveForm,'Step 2 of 3 · Initialising the receipt reader…');
@@ -141,6 +141,7 @@ function clearReceiptScanner(form){
  });
  scan.addEventListener('click',async()=>{
   const file=fileInput.files&&fileInput.files[0];if(!file){receiptOcrStatus(form,'First take a photo or choose a receipt image above.');return}
+  const runId=String((Number(form.dataset.receiptScanRun)||0)+1);form.dataset.receiptScanRun=runId;receiptActiveForm=form;
   scan.disabled=true;scan.textContent='Preparing receipt reader…';scan.classList.add('is-scanning');
   receiptOcrStatus(form,'Step 1 of 3 · Starting the receipt reader…');
   const started=Date.now(),slowNotice=setTimeout(()=>{if(scan.disabled)receiptOcrStatus(form,'Still preparing the reader. The first scan downloads OCR and language files; keep this page open. If this message does not change, check your internet connection and reload.')},25000);
