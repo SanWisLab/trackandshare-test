@@ -485,3 +485,5 @@ dialog button{min-height:44px;touch-action:manipulation}
  .shared-event-chooser{padding:11px}
  .event-picker-list{grid-template-columns:minmax(0,1fr)}
 }
+
+@media print{#reports .shared-event-chooser{display:none!important}}
