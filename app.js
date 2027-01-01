@@ -170,19 +170,21 @@ function parseReceiptText(raw){
  const merchantCandidates=lines.slice(0,10).map((line,index)=>({line,index})).filter(x=>
   /[A-Za-zÄÖÜäöüß]{3}/.test(x.line)&&x.line.length>=3&&x.line.length<=55&&
   !excluded.test(x.line)&&!/^\d/.test(x.line)&&!/@|\b\d{4,}\b/.test(x.line)&&
-  !/\b(strasse|straße|str\.|gasse|platz|weg|telefon|tel\.?|www\.)\b/i.test(x.line)
+  !/\b(strasse|straße|str\.|gasse|platz|weg|telefon|tel\.?|www\.|danke|thank you|willkommen|welcome|kasse|kassierer|bediener)\b/i.test(x.line)
  );
  const merchant=merchantCandidates.length?merchantCandidates[0].line:'';
+ // Only suggest item descriptions when a line contains both a plausible item name and a price.
+ // Generic OCR header/footer lines are deliberately not copied into the description field.
  const itemLines=lines.filter(line=>{
-  if(line===merchant||line.length>75||line.length<3||excluded.test(line))return false;
-  if(/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/.test(line))return false;
+  if(line===merchant||line.length>90||line.length<5||rejectTotal.test(line)||excluded.test(line))return false;
   if(!/[A-Za-zÄÖÜäöüß]{3}/.test(line))return false;
+  if(!/(?:\d+[,.]\d{2})\s*(?:€|eur)?\s*$/i.test(line))return false;
   if(/^(summe|gesamt|total|betrag|bar|karte|visa|mastercard|danke|thank you|www\.)/i.test(line))return false;
   return true;
- }).slice(0,4);
- const items=itemLines;
+ }).slice(0,5);
+ const items=itemLines.map(line=>line.replace(/\s+\d+[,.]\d{2}\s*(?:€|eur)?\s*$/i,'').replace(/^\d+\s*(?:x|×)\s*/i,'').trim()).filter(x=>x.length>=3);
  const description=items.length?items.join(', '):'';
- return {date,amount,merchant,items,description,category:classifyReceipt([merchant,...items].join(' ')),confidence:{date:dateChoice?(dateChoice.score>=5?'high':'medium'):'low',amount:amountConfidence,merchant:merchant?'medium':'low',description:items.length?'low':'low'}};
+ return {date,amount,merchant,items,description,category:classifyReceipt([merchant,...items].join(' ')),confidence:{date:dateChoice?(dateChoice.score>=5?'high':'medium'):'low',amount:amountConfidence,merchant:merchant?'medium':'low',description:items.length?'medium':'low'}};
 }
 function clearReceiptScanner(form){
  if(!form)return;
