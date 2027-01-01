@@ -112,3 +112,14 @@ test('does not mistake a receipt year or bare identifier for an amount', () => {
   ]));
   assert.equal(result.amount.value, '');
 });
+
+
+test('allows brand names containing digits, such as 7-Eleven', () => {
+  const result = extract(receipt([
+    line('7-ELEVEN', 10),
+    line('Receipt date 08.01.2027', 30),
+    line('Total 4,50 EUR', 130)
+  ]));
+  assert.equal(result.merchant.value, '7-ELEVEN');
+  assert.equal(result.amount.value, 4.5);
+});
