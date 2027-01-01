@@ -1,32 +1,192 @@
 (function(root){
 'use strict';
-const dateRe=/\b(20\d{2})[./-](\d{1,2})[./-](\d{1,2})\b|\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/g;
-const moneyRe=/(?:€|eur)?\s*((?:\d{1,3}(?:,\d{3})+\.\d{2}|(?:\d{1,3}(?:[ .'\u00a0]\d{3})+|\d+)[,.]\d{2}))\s*(?:€|eur)?/ig;
-const dateLabel=/\b(datum|belegdatum|kaufdatum|rechnungsdatum|transaction date|receipt date|date of purchase)\b/i;
-const dateBad=/\b(f[aä]llig|due date|expiry|expires|ablauf|g[uü]ltig bis|lieferdatum|delivery date)\b/i;
-const totalLabel=/\b(zu zahlen|zahlbetrag|endbetrag|gesamtbetrag|gesamtsumme|rechnungsbetrag|zahlungsbetrag|grand total|amount due|balance due|total due|total|summe|gesamt)\b/i;
-const moneyBad=/\b(zwischen(summe)?|subtotal|netto|mwst|ust|vat|steuer|tax|gegeben|barzahlung|kartenzahlung|r[uü]ckgeld|change|cash|visa|mastercard|trinkgeld|deposit|pfand|rabatt|discount|anzahlung|gutschrift|refund)\b/i;
-const merchantBad=/\b(rechnung|kassenbon|kassabon|beleg|receipt|bonnr|belegnr|uid|ust|mwst|vat|tel|telefon|www\.|http|datum|date|summe|gesamt|total|betrag|eur|zahlung|karte|bar|change|r[uü]ckgeld|gegeben|steuer|tax|subtotal|zwischen|strasse|straße|gasse|platz|weg|filiale|kasse|kassierer|bediener|danke|thank you|welcome|willkommen)\b/i;
-const clean=s=>String(s||'').replace(/\s+/g,' ').trim();
-const getBox=x=>{const b=x&&x.bbox;return b&&[b.x0,b.y0,b.x1,b.y1].every(Number.isFinite)?{x0:b.x0,y0:b.y0,x1:b.x1,y1:b.y1,cy:(b.y0+b.y1)/2,h:b.y1-b.y0}:null};
-function parseAmount(raw){let s=String(raw).replace(/[^\d,.'\u00a0 ]/g,'').replace(/[\u00a0' ]/g,'').trim(),c=s.lastIndexOf(','),d=s.lastIndexOf('.');if(c>=0&&d>=0)s=c>d?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');else if(c>=0)s=s.replace(/\./g,'').replace(',','.');else if(d>=0&&s.length-d-1!==2)return NaN;else if(d<0)return NaN;const n=Number(s);return Number.isFinite(n)&&n>0&&n<100000?n:NaN}
-function extract(data){
- let lines=(Array.isArray(data&&data.lines)?data.lines:[]).map((x,i)=>({text:clean(x.text),box:getBox(x),confidence:Number(x.confidence)||0,index:i})).filter(x=>x.text);
- const positioned=lines.filter(x=>x.box),minY=positioned.length?Math.min(...positioned.map(x=>x.box.y0)):0,maxY=positioned.length?Math.max(...positioned.map(x=>x.box.y1)):1,height=Math.max(1,maxY-minY),avgH=positioned.length?positioned.reduce((n,x)=>n+x.box.h,0)/positioned.length:1;
- lines.forEach(x=>x.top=x.box?(x.box.y0-minY)/height:null);lines.sort((a,b)=>a.box&&b.box?a.box.cy-b.box.cy:a.index-b.index);
- if(!lines.length&&data&&data.text)lines=String(data.text).split(/\r?\n/).map((text,index)=>({text:clean(text),box:null,confidence:0,index,top:null})).filter(x=>x.text);
- const near=(line,gap)=>line.box?lines.filter(x=>x!==line&&x.box&&Math.abs(x.box.cy-line.box.cy)<=gap).sort((a,b)=>Math.abs(a.box.cy-line.box.cy)-Math.abs(b.box.cy-line.box.cy)):[];
- const mk=(value,confidence,evidence)=>({value,confidence:Math.min(.99,confidence),evidence});
- const dates=[];lines.forEach(line=>{dateRe.lastIndex=0;let m;while((m=dateRe.exec(line.text))){let y,mo,d;if(m[1]){y=+m[1];mo=+m[2];d=+m[3]}else{d=+m[4];mo=+m[5];y=+m[6];if(y<100)y+=y<70?2000:1900}const dt=new Date(Date.UTC(y,mo-1,d));if(dt.getUTCFullYear()!==y||dt.getUTCMonth()!==mo-1||dt.getUTCDate()!==d)continue;const ctx=[line.text,...near(line,avgH*1.7).map(x=>x.text)].join(' ');if(dateBad.test(ctx))continue;const labelled=dateLabel.test(ctx),ocr=Math.max(0,Math.min(1,line.confidence/100)),top=line.top!==null&&line.top<.48 ? .1 : 0;dates.push({...mk(y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0'),labelled ? .49+ocr*.36+top : .22+ocr*.3+top,line.text),labelled})}});
- dates.sort((a,b)=>b.confidence-a.confidence);
- const amounts=[];lines.forEach(line=>{if(moneyBad.test(line.text))return;moneyRe.lastIndex=0;let m;while((m=moneyRe.exec(line.text))){const value=parseAmount(m[1]);if(!Number.isFinite(value))continue;const labelled=totalLabel.test(line.text)||near(line,avgH*1.8).some(x=>totalLabel.test(x.text)),bottom=line.top!==null&&line.top>.58,ocr=Math.max(0,Math.min(1,line.confidence/100));amounts.push({...mk(value,labelled ? .52+ocr*.34+(bottom ? .1 : 0) : .2+ocr*.2+(bottom ? .1 : 0),line.text),labelled})}});
- amounts.sort((a,b)=>b.confidence-a.confidence);
- const merchants=lines.filter(x=>x.text.length>=3&&x.text.length<=58&&/[A-Za-zÄÖÜäöüß]{3}/.test(x.text)&&!merchantBad.test(x.text)&&!/\d|@|https?:|www\./i.test(x.text)&&(x.top===null||x.top<=.36)).map(x=>{const o=Math.max(0,Math.min(1,x.confidence/100)),t=x.top===null?0:Math.max(0,.18*(1-x.top/.36));return mk(x.text,.38+o*.36+t+(x.text===x.text.toUpperCase() ? .05 : 0),x.text)}).sort((a,b)=>b.confidence-a.confidence);
- const items=[];lines.forEach(x=>{dateRe.lastIndex=0;if(dateRe.test(x.text))return;if(x.text.length<5||x.text.length>100||moneyBad.test(x.text)||totalLabel.test(x.text)||merchantBad.test(x.text))return;moneyRe.lastIndex=0;const m=moneyRe.exec(x.text);moneyRe.lastIndex=0;if(!m||!/[A-Za-zÄÖÜäöüß]{3}/.test(x.text))return;const name=x.text.replace(m[0],'').replace(/^\s*\d+\s*(?:x|×)\s*/i,'').trim().replace(/[\s\-:]+$/,'');if(name.length<3)return;const o=Math.max(0,Math.min(1,x.confidence/100)),middle=x.top!==null&&x.top>.12&&x.top<.84;items.push(mk(name,.4+o*.38+(middle ? .08 : 0),x.text))});
- const goodItems=items.filter(x=>x.confidence>=.78),field=(arr,limit)=>({value:arr[0]&&arr[0].confidence>=limit?arr[0].value:'',confidence:arr[0]?arr[0].confidence:0,evidence:arr[0]?arr[0].evidence:'',candidates:arr.slice(0,4)});
- const merchant=field(merchants,.82),date=field(dates,.84),amount=field(amounts,.86),description=field(goodItems.length?[mk(goodItems.map(x=>x.value).join(', '),Math.min(...goodItems.map(x=>x.confidence)),goodItems.map(x=>x.evidence).join(' | ')),...goodItems]:items,.78);
- const t=[merchant.value,...goodItems.map(x=>x.value)].join(' ').toLowerCase(),rules=[['Transport',/\b(tank(en)?|diesel|petrol|gasoline|benzin|kraftstoff|fuel|parking|parkgeb[uü]hr|garage|taxi|uber|bus|train|bahn|ticket|vignette|maut)\b/],['Travel',/\b(hotel|hostel|booking|accommodation|unterkunft|flug|flight|airline|airport|reise|travel|zimmer|n[aä]chtigung)\b/],['Restaurants',/\b(restaurant|cafe|café|coffee|kaffee|pizza|burger|menu|men[uü]|gastst[aä]tte|imbiss|bar\b)\b/],['Utilities',/\b(strom|electricity|electric|gas bill|water bill|wasser|internet|telekom|heizung)\b/],['Housing',/\b(miete|rent|mortgage|wohnung|hausverwaltung|property)\b/],['Groceries',/\b(supermarkt|lebensmittel|grocery|groceries|billa|spars?|hofer|lidl|aldi|rewe|milk|bread|brot|obst|gem[uü]se|fleisch|cheese|käse)\b/]];
- return {date,amount,merchant,description,category:(rules.find(x=>x[1].test(t))||['Other'])[0],items:goodItems.map(x=>x.value),layoutAvailable:positioned.length>=3,lineCount:lines.length};
+
+/*
+ * Receipt extraction v2
+ * Uses OCR geometry as evidence, not as ground truth. Scores rank candidates;
+ * they are not calibrated probabilities. Ambiguous fields are deliberately left blank.
+ */
+const DATE_RE=/\b(20\d{2})[./-](\d{1,2})[./-](\d{1,2})\b|\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/g;
+const MONEY_RE=/(?<![\d])(?:\d{1,3}(?:[ .,'’\u00a0]\d{3})+|\d+)(?:[,.]\d{1,3})?(?![\d])/g;
+const DATE_LABEL=/\b(date|datum|belegdatum|kaufdatum|rechnungsdatum|transaction date|receipt date|date of purchase|issued on|verkaufsdatum)\b/i;
+const DATE_NEGATIVE=/\b(due date|fällig|faellig|expiry|expires|ablauf|gültig bis|gueltig bis|lieferdatum|delivery date|best before|mindestens haltbar)\b/i;
+const TOTAL_LABEL=/\b(amount due|balance due|total due|grand total|total amount|total|summe|gesamt(?:betrag|summe)?|endbetrag|zahlbetrag|zu zahlen|rechnungsbetrag|zahlungsbetrag|amount payable|payable|to pay|payment total|invoice total|betrag)\b/i;
+const TOTAL_NEGATIVE=/\b(subtotal|sub total|zwischen(?:summe)?|netto|mwst|ust|vat|tax|steuer|cash|bar gegeben|gegeben|change|rückgeld|rueckgeld|tip|trinkgeld|deposit|pfand|discount|rabatt|refund|gutschrift|anzahlung|card payment|visa|mastercard)\b/i;
+const MERCHANT_NEGATIVE=/\b(invoice|rechnung|receipt|kassenbon|kassabon|beleg|bonnr|belegnr|uid|vat|mwst|ust|tel|telefon|phone|www\.|http|datum|date|summe|gesamt|total|betrag|zahlung|karte|cash|bar|change|rückgeld|rueckgeld|gegeben|steuer|tax|subtotal|zwischen|strasse|straße|str\.|gasse|platz|weg|filiale|kasse|kassierer|bediener|danke|thank you|welcome|willkommen|customer copy|merchant copy)\b/i;
+const ITEM_NEGATIVE=/\b(subtotal|zwischen(?:summe)?|netto|mwst|ust|vat|tax|steuer|summe|gesamt|total|amount due|zahlbetrag|zu zahlen|rückgeld|rueckgeld|change|cash|bar gegeben|visa|mastercard|receipt|rechnung|beleg|datum|date|thank you|danke)\b/i;
+const clean=s=>String(s==null?'':s).replace(/\s+/g,' ').trim();
+const clamp=n=>Math.max(0,Math.min(.99,n));
+const boxOf=o=>{const b=o&&o.bbox;if(!b)return null;const x0=Number(b.x0),y0=Number(b.y0),x1=Number(b.x1),y1=Number(b.y1);return [x0,y0,x1,y1].every(Number.isFinite)&&x1>=x0&&y1>=y0?{x0,y0,x1,y1,cx:(x0+x1)/2,cy:(y0+y1)/2,w:x1-x0,h:y1-y0}:null;};
+const confidenceOf=o=>{const n=Number(o&&o.confidence);return Number.isFinite(n)?Math.max(0,Math.min(100,n)):0;};
+
+function makeRows(data){
+ const words=Array.isArray(data&&data.words)?data.words.map((w,i)=>({text:clean(w.text),box:boxOf(w),confidence:confidenceOf(w),index:i})).filter(w=>w.text&&w.box):[];
+ if(words.length>=4){
+  const heights=words.map(w=>Math.max(1,w.box.h)).sort((a,b)=>a-b),tol=Math.max(3,(heights[Math.floor(heights.length/2)]||10)*.72);
+  const rows=[];
+  words.sort((a,b)=>a.box.cy-b.box.cy||a.box.x0-b.box.x0).forEach(w=>{
+   let row=rows.find(r=>Math.abs(r.cy-w.box.cy)<=tol);
+   if(!row){row={words:[],cy:w.box.cy};rows.push(row)}
+   row.words.push(w);row.cy=row.words.reduce((s,x)=>s+x.box.cy,0)/row.words.length;
+  });
+  return rows.map((r,i)=>{
+   r.words.sort((a,b)=>a.box.x0-b.box.x0);
+   const b={x0:Math.min(...r.words.map(w=>w.box.x0)),y0:Math.min(...r.words.map(w=>w.box.y0)),x1:Math.max(...r.words.map(w=>w.box.x1)),y1:Math.max(...r.words.map(w=>w.box.y1))};
+   b.cx=(b.x0+b.x1)/2;b.cy=(b.y0+b.y1)/2;b.w=b.x1-b.x0;b.h=b.y1-b.y0;
+   return {text:clean(r.words.map(w=>w.text).join(' ')),box:b,confidence:r.words.reduce((s,w)=>s+w.confidence,0)/r.words.length,index:i,source:'word-layout'};
+  }).filter(r=>r.text);
+ }
+ const lines=Array.isArray(data&&data.lines)?data.lines:[];
+ const out=lines.map((l,i)=>({text:clean(l.text),box:boxOf(l),confidence:confidenceOf(l),index:i,source:'ocr-line'})).filter(l=>l.text);
+ if(out.length)return out;
+ return String(data&&data.text||'').split(/\r?\n/).map((text,index)=>({text:clean(text),box:null,confidence:0,index,source:'plain-text'})).filter(x=>x.text);
 }
-const api={extract};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.ReceiptScanner=api;
+function parseMoney(token){
+ let s=String(token||'').replace(/[^\d.,'’ \u00a0]/g,'').replace(/[\u00a0'’ ]/g,'').trim();
+ if(!s||!/\d/.test(s))return null;
+ const comma=s.lastIndexOf(','),dot=s.lastIndexOf('.');
+ if(comma>=0&&dot>=0){
+  const decimal=comma>dot?',':'.',group=decimal===','?'.':',';
+  s=s.split(group).join('').replace(decimal,'.');
+ }else if(comma>=0||dot>=0){
+  const sep=comma>=0?',':'.',parts=s.split(sep);
+  if(parts.length>2){const tail=parts.pop();s=parts.join('')+'.'+tail}
+  else{
+   const tail=parts[1]||'';
+   if(tail.length===3&&parts[0].length<=3){s=parts.join('')}
+   else if(tail.length>=1&&tail.length<=3)s=parts[0]+'.'+tail;
+   else return null;
+  }
+ }
+ const n=Number(s);
+ return Number.isFinite(n)&&n>0?n:null;
+}
+function moneyCandidates(line){
+ const out=[];MONEY_RE.lastIndex=0;let m;
+ while((m=MONEY_RE.exec(line.text))){
+  const before=line.text.slice(Math.max(0,m.index-5),m.index),after=line.text.slice(m.index+m[0].length,m.index+m[0].length+5);
+  const value=parseMoney(m[0]);if(value===null)continue;
+  // Avoid date fragments and bare long identifiers.
+  if(/\d[./-]$/.test(before)||/^[./-]\d/.test(after))continue;
+  out.push({value,token:m[0],index:m.index});
+ }
+ return out;
+}
+function parseDateToken(token,order){
+ let m=token.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})$/),y,mo,d;
+ if(m){y=+m[1];mo=+m[2];d=+m[3]}
+ else{
+  m=token.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/);if(!m)return '';
+  const a=+m[1],b=+m[2];y=+m[3];if(y<100)y+=y<70?2000:1900;
+  if(order==='MDY'){mo=a;d=b}else{d=a;mo=b}
+  if(a<=12&&b<=12&&a!==b&&order==='AMBIGUOUS')return '';
+ }
+ const dt=new Date(Date.UTC(y,mo-1,d));
+ return dt.getUTCFullYear()===y&&dt.getUTCMonth()===mo-1&&dt.getUTCDate()===d&&y>=1990&&y<=2100
+  ?y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0'):'';
+}
+function extract(data,options){
+ options=options||{};
+ const rows=makeRows(data);
+ if(!rows.length)return {date:emptyField(),amount:emptyField(),merchant:emptyField(),description:emptyField(),category:'Other',items:[],layoutAvailable:false,lineCount:0};
+ const positioned=rows.filter(r=>r.box),minY=positioned.length?Math.min(...positioned.map(r=>r.box.y0)):0,maxY=positioned.length?Math.max(...positioned.map(r=>r.box.y1)):1,totalH=Math.max(1,maxY-minY);
+ const avgH=positioned.length?positioned.reduce((s,r)=>s+r.box.h,0)/positioned.length:12;
+ rows.forEach(r=>r.top=r.box?(r.box.y0-minY)/totalH:null);
+ rows.sort((a,b)=>a.box&&b.box?a.box.cy-b.box.cy:a.index-b.index);
+ const near=(row,multiplier=2.2)=>row.box?rows.filter(r=>r!==row&&r.box&&Math.abs(r.box.cy-row.box.cy)<=Math.max(avgH*multiplier,8)).map(r=>({...r,gap:Math.abs(r.box.cy-row.box.cy)})).sort((a,b)=>a.gap-b.gap):[];
+ const evidenceContext=row=>[row.text,...near(row).slice(0,3).map(r=>r.text)].join(' | ');
+ const make=(value,score,evidence)=>({value,confidence:clamp(score),evidence});
+ const field=(candidates,threshold,margin)=>{
+  const sorted=candidates.slice().sort((a,b)=>b.confidence-a.confidence);
+  const first=sorted[0],second=sorted[1];
+  const safe=first&&first.confidence>=threshold&&(!second||first.confidence-second.confidence>=margin);
+  return {value:safe?first.value:'',confidence:first?first.confidence:0,evidence:first?first.evidence:'',candidates:sorted.slice(0,5)};
+ };
+
+ // Date: require a date-specific label or a clear purchase/transaction context.
+ const dateCandidates=[];
+ rows.forEach(row=>{
+  DATE_RE.lastIndex=0;let m;
+  while((m=DATE_RE.exec(row.text))){
+   const token=m[0],value=parseDateToken(token,options.dateOrder||'DMY');if(!value)continue;
+   const ctx=evidenceContext(row);
+   if(DATE_NEGATIVE.test(ctx))continue;
+   const labelled=DATE_LABEL.test(ctx),ocr=row.confidence/100,top=row.top!==null&&row.top<.55;
+   if(!labelled&&!top)continue;
+   const score=(labelled?.58:.34)+ocr*.25+(top?.08:0)+(row.box?.w?Math.min(.04,row.box.w/10000):0);
+   dateCandidates.push(make(value,score,row.text));
+  }
+ });
+ const datesUnique=dedupe(dateCandidates);
+
+ // Amount: pair totals labels and numeric rows by vertical proximity, while penalising
+ // tax/subtotal/payment/change contexts. Keep all candidates visible for human review.
+ const amountCandidates=[];
+ rows.forEach(row=>{
+  const ctx=evidenceContext(row);
+  if(TOTAL_NEGATIVE.test(ctx))return;
+  const nums=moneyCandidates(row);if(!nums.length)return;
+  const labelHere=TOTAL_LABEL.test(row.text);
+  const labelNear=near(row,2.8).filter(r=>TOTAL_LABEL.test(r.text)&&!TOTAL_NEGATIVE.test(r.text));
+  const nearestLabel=labelNear[0];
+  const label=labelHere||!!nearestLabel;
+  const bottom=row.top!==null&&row.top>.55;
+  const currency=/€|eur|usd|gbp|chf|£|\$|₹|pln|czk|sek|nok|dkk|huf|cad|aud/i.test(row.text);
+  const ocr=row.confidence/100;
+  const distance=nearestLabel?nearestLabel.gap:0;
+  const proximity=nearestLabel?Math.max(0,.12-distance/(avgH*2.8)*.12):0;
+  nums.forEach(n=>{
+   let score=(labelHere?.64:label?.53:.12)+ocr*.22+(bottom?.08:0)+(currency?.06:0)+proximity;
+   if(nums.length>1)score-=.08;
+   amountCandidates.push(make(n.value,score,row.text));
+  });
+ });
+ const amountsUnique=dedupe(amountCandidates);
+
+ // Merchant: look for a brand-like name in the header area. Avoid addresses,
+ // registration/tax lines, contact details, receipt metadata and payment terminal text.
+ const merchantCandidates=rows.filter(r=>r.text.length>=3&&r.text.length<=64&&/[A-Za-zÀ-ž]{3}/.test(r.text)&&!MERCHANT_NEGATIVE.test(r.text)&&!/\d|@|https?:|www\./i.test(r.text)&&(r.top===null||r.top<=.28))
+  .map(r=>{
+   const words=r.text.split(' ').filter(Boolean),ocr=r.confidence/100,top=r.top===null?0:Math.max(0,.18*(1-r.top/.28));
+   const brandShape=/^[A-ZÀ-Þ0-9 &'.,-]+$/.test(r.text)? .07:0;
+   const score=.35+ocr*.25+top+brandShape+(words.length>=1&&words.length<=4?.06:0);
+   return make(r.text,score,r.text);
+  });
+ const merchantsUnique=dedupe(merchantCandidates);
+
+ // Item rows: accept price-bearing lines in the body, but never totals, taxes,
+ // tender/change or metadata. Require a plausible text/price combination.
+ const itemCandidates=[];
+ rows.forEach(r=>{
+  if(r.text.length<4||r.text.length>110||ITEM_NEGATIVE.test(r.text)||DATE_RE.test(r.text))return;
+  const nums=moneyCandidates(r);if(!nums.length)return;
+  const name=r.text.replace(MONEY_RE,' ').replace(/(?:€|eur|usd|gbp|chf|£|\$)\s*/ig,' ').replace(/^\s*\d+\s*(?:x|×)\s*/i,' ').replace(/\s+/g,' ').trim().replace(/[\s\-:]+$/,'');
+  if(name.length<2||!/[A-Za-zÀ-ž]{2}/.test(name))return;
+  const middle=r.top!==null&&r.top>.12&&r.top<.88,ocr=r.confidence/100;
+  itemCandidates.push(make(name,.35+ocr*.28+(middle?.13:0)+(nums.length===1?.06:0),r.text));
+ });
+ const items=dedupe(itemCandidates).filter(x=>x.confidence>=.58);
+ const descriptionValue=items.length?items.map(x=>x.value).join(', '):'';
+ const description=field(descriptionValue?[make(descriptionValue,Math.min(...items.map(x=>x.confidence)),items.map(x=>x.evidence).join(' | '))]:[],.66,.02);
+ const date=field(datesUnique,.78,.08),amount=field(amountsUnique,.78,.10),merchant=field(merchantsUnique,.70,.08);
+ const textForCategory=[merchant.value,...items.map(x=>x.value)].join(' ').toLowerCase();
+ const categories=[
+  ['Transport',/\b(fuel|diesel|petrol|gasoline|benzin|kraftstoff|parking|parkgebühr|garage|taxi|uber|bus|train|bahn|ticket|vignette|maut)\b/],
+  ['Travel',/\b(hotel|hostel|booking|accommodation|unterkunft|flight|airline|airport|reise|travel|zimmer|nächtigung)\b/],
+  ['Restaurants',/\b(restaurant|cafe|café|coffee|kaffee|pizza|burger|menu|menü|gaststätte|imbiss|bar)\b/],
+  ['Utilities',/\b(strom|electricity|electric|gas bill|water bill|wasser|internet|telekom|heizung)\b/],
+  ['Housing',/\b(miete|rent|mortgage|wohnung|hausverwaltung|property)\b/],
+  ['Groceries',/\b(supermarkt|lebensmittel|grocery|groceries|billa|spar|hofer|lidl|aldi|rewe|milk|bread|brot|obst|gemüse|fleisch|cheese|käse)\b/]
+ ];
+ return {date,amount,merchant,description,category:(categories.find(c=>c[1].test(textForCategory))||['Other'])[0],items:items.map(x=>x.value),layoutAvailable:positioned.length>=3,lineCount:rows.length};
+}
+function emptyField(){return {value:'',confidence:0,evidence:'',candidates:[]}}
+function dedupe(items){
+ const seen=new Set(),out=[];
+ items.sort((a,b)=>b.confidence-a.confidence).forEach(x=>{const k=String(x.value).toLocaleLowerCase();if(!seen.has(k)){seen.add(k);out.push(x)}});
+ return out;
+}
+const api={extract,parseMoney,parseDateToken};
+if(typeof module!=='undefined'&&module.exports)module.exports=api;
+root.ReceiptScanner=api;
 })(typeof window!=='undefined'?window:globalThis);
