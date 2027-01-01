@@ -469,8 +469,8 @@ function reportPrintMetadata(){
  const personalCurrency=$('reportCurrency').value==='ALL'?'All currencies':$('reportCurrency').value;
  const sharedGroup=$('reportSharedGroupBy').selectedOptions[0]?.textContent||'Date';
  const sharedCurrency=$('sharedReportCurrency').value==='ALL'?'All currencies':$('sharedReportCurrency').value;
- const period=reportPeriodLabel();
- $('personalReportPrintMeta').textContent='Period: '+period+'  ·  Group: '+personalGroup+'  ·  Currency: '+personalCurrency;
+ const period=reportPeriodLabel(),month=$('reportMonth').selectedOptions[0]?.textContent||'All months';
+ $('personalReportPrintMeta').textContent='Period: '+period+'  ·  Group: '+personalGroup+'  ·  Currency: '+personalCurrency+'  ·  Month: '+month;
  $('sharedReportPrintMeta').textContent='Period: '+period+'  ·  Group: '+sharedGroup+'  ·  Currency: '+sharedCurrency;
 }
 $('printReport').onclick=()=>{
