@@ -427,3 +427,27 @@ body[data-report-scope="shared"] #reports .report-personal-panel,body[data-repor
 @media screen{
  .report-print-meta{display:none}
 }
+
+/* Final print contract: hide every interactive report control even when the browser
+   enters print preview without the in-app button; show the text metadata instead. */
+.report-empty-state{padding:18px;border:1px dashed var(--theme-border,#d7e1eb);border-radius:10px;background:var(--theme-soft,#f7f9fc);color:var(--theme-text,#334155)}
+.report-empty-state strong{display:block;margin-bottom:5px}
+.report-empty-state p{margin:0;font-size:12px;color:var(--theme-muted,#64748b)}
+@media print{
+ #reports .report-scope-panel,
+ #reports .report-export-actions,
+ #reports .report-controls,
+ #reports .report-filters,
+ #reports .report-panel-head select,
+ #reports .report-panel-head label,
+ #reports .report-panel-head input,
+ #reports .report-filters button{display:none!important}
+ #reports .report-print-meta{display:block!important;visibility:visible!important}
+ body[data-report-scope="shared"] #reports .report-personal-panel{display:none!important}
+ body[data-report-scope="personal"] #reports .report-shared-panel{display:none!important}
+ body[data-report-scope="combined"] #reports .report-personal-panel,
+ body[data-report-scope="combined"] #reports .report-shared-panel{display:block!important}
+ body.printing-report #reports .report-controls,
+ body.printing-report #reports .report-filters{display:none!important}
+ body.printing-report #reports .report-print-meta{display:block!important}
+}
