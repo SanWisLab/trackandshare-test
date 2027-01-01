@@ -28,6 +28,8 @@ const resolveMemberId=candidate=>{
 };
 state.family.name=String(state.family.name||state.family.familyName||'My Family').trim()||'My Family';
 state.family.familyName=state.family.name;
+state.family.id=String(state.family.id||('family-'+memberSlug(state.family.name)));
+state.events=Array.isArray(state.events)?state.events:[];
 state.family.adminUserId=resolveMemberId(state.family.adminUserId)||state.family.members[0].id;
 state.family.currentUserId=resolveMemberId(state.family.currentUserId)||state.family.adminUserId;
 state.family.transferHistory=Array.isArray(state.family.transferHistory)?state.family.transferHistory:[];
@@ -43,6 +45,13 @@ state.personal.forEach(expense=>{
 const currentMember=()=>state.family.members.find(m=>m.id===state.family.currentUserId)||state.family.members[0];
 const isFamilyAdmin=()=>Boolean(currentMember()&&currentMember().id===state.family.adminUserId);
 const requireFamilyAdmin=action=>{if(isFamilyAdmin())return true;alert('Only the current family administrator can '+action+'.');return false};
+const familyIsInEvent=event=>event.organiserFamily===state.family.name||(event.families||[]).includes(state.family.name)||(event.participants||[]).some(p=>p.familyId===state.family.id||p.familyName===state.family.name);
+const activeEventsForFamily=()=>state.events.filter(event=>(event.status||'active')==='active'&&familyIsInEvent(event));
+const eventFamilyRole=event=>event.organiserFamily===state.family.name?'Originator':'Participant';
+const eventParticipantRecords=event=>Array.isArray(event.participants)&&event.participants.length?event.participants:(event.families||[]).map((family,i)=>({familyName:family,adminName:family===(event.organiserFamily||'')?(event.organiserMember||''):'',role:i===0?'Originator':'Participant'}));
+const eventParticipantNames=event=>eventParticipantRecords(event).map(p=>p.familyName+(p.adminName?' / '+p.adminName:''));
+const eventInviteUrl=event=>{const url=new URL(window.location.href);url.hash='';url.searchParams.set('joinEvent',event.inviteToken);return url.toString()};
+const openEventInvitation=event=>{if(!requireFamilyAdmin('share an event invitation'))return;$('eventInviteSummary').textContent=event.name+' · '+(event.families||[]).length+' participating family/families';$('eventInviteUrl').value=eventInviteUrl(event);$('eventInviteStatus').textContent='Share this link only with the current administrator of the invited family.';$('eventInviteDialog').showModal()};
 
 let selectedEvent=null;
 const money=(n,c=state.preferences.defaultCurrency||'EUR')=>new Intl.NumberFormat(undefined,{style:'currency',currency:c}).format(Number(n||0));
@@ -145,7 +154,14 @@ function render(){
   const subtotal=currencies.map(currency=>money(ordered.filter(x=>(x.currency||state.preferences.defaultCurrency||'EUR')===currency).reduce((sum,x)=>sum+Number(x.amount||0),0),currency)).join(' · ');
   return '<details class="expense-group" open><summary><span class="expense-group-title">'+esc(label)+'</span><span class="expense-group-meta">'+ordered.length+' '+(ordered.length===1?'entry':'entries')+' · '+subtotal+'</span></summary><div class="table-wrap"><table class="expense-group-table"><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Paid by</th><th class="num">Amount</th></tr></thead><tbody>'+ordered.map(x=>'<tr><td>'+esc(x.date||'—')+'</td><td>'+esc(x.description)+'</td><td>'+esc(x.category||'Other')+'</td><td>'+esc(payerDisplayName(x))+'</td><td class="num">'+money(x.amount,x.currency)+'</td></tr>').join('')+'</tbody></table></div></details>';
  }).join('')||'<div class="empty-expenses"><span>Nothing recorded yet</span><p>Add your first expense to start tracking your family spending.</p></div>';
- $('eventList').innerHTML=state.events.map(e=>`<article class="event-card"><h3>${esc(e.name)}</h3><p>${e.date} · ${e.families.length} families · ${e.expenses.length} expenses</p><strong>${money(eventTotals(e).total)}</strong><p>Payment reminders: ${e.reminders.enabled?'On · '+e.reminders.frequency:'Off'}</p><button class="secondary" data-event="${e.id}">Open event</button></article>`).join('')||'<div class="panel">No shared events yet. Create one when you are ready to share expenses.</div>';
+ const activeFamilyEvents=activeEventsForFamily();
+ $('eventParticipationSummary').innerHTML='<div><strong>'+activeFamilyEvents.length+' / 3</strong><span>active shared-event participations</span></div><p>'+(activeFamilyEvents.length>=3?'Your family has reached the standard participation limit. An upgrade is required for another active event.':'Your family can participate in '+(3-activeFamilyEvents.length)+' more active event(s) on the standard plan.')+'</p>';
+ $('eventList').innerHTML=state.events.map(e=>{
+  e.families=Array.isArray(e.families)?e.families:[];e.expenses=Array.isArray(e.expenses)?e.expenses:[];e.payments=Array.isArray(e.payments)?e.payments:[];
+  const names=eventParticipantNames(e),role=eventFamilyRole(e),status=e.status||'active',total=eventTotals(e).total;
+  const canShare=isFamilyAdmin()&&e.organiserFamily===state.family.name&&Boolean(e.inviteToken)&&status==='active';
+  return '<article class="event-card '+(status==='completed'?'event-completed':'')+'"><div class="event-card-top"><span class="event-role '+(role==='Originator'?'originator':'participant')+'">'+esc(role)+'</span><span class="event-status">'+(status==='completed'?'Completed':'Active')+'</span></div><h3>'+esc(e.name)+'</h3><p class="event-date">'+esc(e.date||'Date not set')+' · '+esc(e.currency||'EUR')+'</p><div class="event-card-stats"><div><strong>'+names.length+'</strong><span>Families</span></div><div><strong>'+e.expenses.length+'</strong><span>Expenses</span></div><div><strong>'+e.payments.length+'</strong><span>Payments</span></div></div><div class="event-card-participants"><small>PARTICIPATING FAMILIES</small><span>'+names.map(esc).join(' · ')+'</span></div><div class="event-card-total"><span>Total recorded</span><strong>'+money(total,e.currency||'EUR')+'</strong></div><div class="event-card-actions"><button class="secondary" data-event="'+esc(e.id)+'">View event</button>'+(canShare?'<button class="ghost" data-invite-event="'+esc(e.id)+'">Share invitation</button>':'')+'</div></article>';
+ }).join('')||'<div class="panel event-empty"><h3>No shared events yet</h3><p>Create an event and invite another family administrator to participate.</p></div>';
  $('reportPersonal').textContent=money(ptotal);
  const currencySelect=$('reportCurrency'),currencies=[...new Set(state.personal.map(x=>x.currency||state.preferences.defaultCurrency||'EUR'))].sort();
  const oldCurrency=currencySelect.value;
@@ -214,32 +230,34 @@ function render(){
  $('sharedExpenseRows').innerHTML=sharedEntries.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.eventName)+'</td><td>'+esc(x.description)+'</td><td>'+esc(x.category||'Other')+'</td><td>'+esc(x.paidBy)+'</td><td class="num">'+money(x.amount,x.eventCurrency)+'</td></tr>').join('')||'<tr><td colspan="6">No shared expenses in this date range.</td></tr>';
  $('eventReportRows').innerHTML=state.events.flatMap(e=>{const t=eventTotals(e);return e.families.map(f=>`<tr><td>${esc(e.name)}</td><td>${esc(f)}</td><td>${money(t.paid[f]||0)}</td><td>${money(t.allocation[f]||0)}</td><td>${money(t.net[f]||0)}</td></tr>`)}).join('')||'<tr><td colspan="5">No event data yet.</td></tr>';
  document.querySelectorAll('[data-event]').forEach(b=>b.onclick=()=>openEvent(b.dataset.event));
+ document.querySelectorAll('[data-invite-event]').forEach(b=>b.onclick=()=>{const event=state.events.find(x=>x.id===b.dataset.inviteEvent);if(event)openEventInvitation(event)});
  renderFamily();
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-$('addPersonal').onclick=()=>{$('expenseForm').date.value=today();$('expenseForm').currency.value=state.preferences.defaultCurrency||'EUR';const payer=$('personalPaidBy');payer.innerHTML='<option value="">Select a registered family member</option>'+state.family.members.filter(m=>m.id&&memberDisplayName(m).trim()).map(m=>'<option value="'+esc(m.id)+'">'+esc(memberDisplayName(m))+'</option>').join('');payer.disabled=!state.family.members.length;payer.value=state.family.members.some(m=>m.id===state.family.currentUserId)?state.family.currentUserId:'';$('expenseDialog').showModal()};$('createEvent').onclick=()=>{if(!requireFamilyAdmin('create an event'))return;$('eventForm').reset();$('eventForm').date.value=today();$('organisingFamilyName').value=state.family.name;$('eventDialog').showModal()};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+$('addPersonal').onclick=()=>{$('expenseForm').date.value=today();$('expenseForm').currency.value=state.preferences.defaultCurrency||'EUR';const payer=$('personalPaidBy');payer.innerHTML='<option value="">Select a registered family member</option>'+state.family.members.filter(m=>m.id&&memberDisplayName(m).trim()).map(m=>'<option value="'+esc(m.id)+'">'+esc(memberDisplayName(m))+'</option>').join('');payer.disabled=!state.family.members.length;payer.value=state.family.members.some(m=>m.id===state.family.currentUserId)?state.family.currentUserId:'';$('expenseDialog').showModal()};$('createEvent').onclick=()=>{if(!requireFamilyAdmin('create an event'))return;if(activeEventsForFamily().length>=3){alert('Your family is already participating in 3 active shared events. Complete an event or arrange a paid-plan upgrade for the event creator before adding another.');return}$('eventForm').reset();$('eventForm').date.value=today();$('eventForm').eventCurrency.value=state.preferences.defaultCurrency||'EUR';$('eventOriginFamily').textContent=state.family.name+' / '+currentMember().name;$('eventOriginAdmin').textContent='You are the current family administrator';$('eventDialog').showModal()};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 $('expenseForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);const paidMember=state.family.members.find(m=>m.id===f.get('paidByMemberId'));if(!paidMember){alert('Select a registered member of this family as the payer.');return}state.personal.push({id:crypto.randomUUID(),description:f.get('description'),amount:Number(f.get('amount')),currency:f.get('currency'),date:f.get('date'),category:f.get('category'),paidByMemberId:paidMember.id});e.target.reset();$('expenseDialog').close();save()};
 $('eventForm').onsubmit=e=>{
  e.preventDefault();if(!requireFamilyAdmin('create an event'))return;
- const f=new FormData(e.target),organiser=state.family.name;
- const invited=String(f.get('families')||'').split(',').map(x=>x.trim()).filter(Boolean);
- const families=[...new Set([organiser,...invited].map(x=>x.trim()).filter(Boolean))];
- if(families.length<2){alert('Add at least one other participating family to invite. Your own family is included automatically.');return}
- if(families.length!==invited.length+1){alert('Each participating family must have a unique name.');return}
- const emails=String(f.get('familyEmails')||'').split(',').map(x=>x.trim());
- if(emails.some(x=>x&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x))){alert('Check the invited family administrator email addresses.');return}
- state.events.push({id:crypto.randomUUID(),name:String(f.get('name')||'').trim(),date:f.get('date'),currency:f.get('eventCurrency')||state.preferences.defaultCurrency||'EUR',organiserFamily:organiser,organiserMember:currentMember().name,families,participantEmails:emails,expenses:[],payments:[],reminders:{enabled:f.get('reminders')==='on',frequency:f.get('frequency'),time:f.get('time'),timeZone:f.get('timeZone'),adminEmail:f.get('adminEmail')}});
- e.target.reset();$('eventDialog').close();save();
+ if(activeEventsForFamily().length>=3){alert('Your family has reached the 3-event limit. A paid-plan upgrade for the event creator is required for another active event.');return}
+ const f=new FormData(e.target),name=String(f.get('name')||'').trim();if(!name){alert('Enter an event name.');return}
+ const organiser=state.family.name,admin=currentMember(),eventId=crypto.randomUUID();
+ const event={id:eventId,name,date:f.get('date'),currency:f.get('eventCurrency')||state.preferences.defaultCurrency||'EUR',organiserFamily:organiser,organiserFamilyId:state.family.id,organiserMember:admin.name,organiserAdminUserId:admin.id,families:[organiser],participants:[{familyId:state.family.id,familyName:organiser,adminUserId:admin.id,adminName:admin.name,role:'Originator',joinedAt:new Date().toISOString()}],inviteToken:crypto.randomUUID(),status:'active',createdAt:new Date().toISOString(),expenses:[],payments:[],reminders:{enabled:f.get('reminders')==='on',frequency:f.get('frequency')||'weekly',time:f.get('time')||'09:00',timeZone:f.get('timeZone')||'Europe/Vienna'}};
+ state.events.push(event);e.target.reset();$('eventDialog').close();save();openEventInvitation(event);
 };
 function openEvent(id){
  selectedEvent=state.events.find(x=>x.id===id);if(!selectedEvent)return;
  selectedEvent.expenses=Array.isArray(selectedEvent.expenses)?selectedEvent.expenses:[];
  selectedEvent.payments=Array.isArray(selectedEvent.payments)?selectedEvent.payments:[];
  $('detailTitle').textContent=selectedEvent.name;
- const t=eventTotals(selectedEvent),currency=selectedEvent.currency||'EUR';
+ selectedEvent.families=Array.isArray(selectedEvent.families)?selectedEvent.families:[selectedEvent.organiserFamily||state.family.name];selectedEvent.participants=Array.isArray(selectedEvent.participants)?selectedEvent.participants:selectedEvent.families.map((family,i)=>({familyName:family,role:i===0?'Originator':'Participant'}));selectedEvent.status=selectedEvent.status||'active';
+ const t=eventTotals(selectedEvent),currency=selectedEvent.currency||'EUR',participantRecords=eventParticipantRecords(selectedEvent),participants=eventParticipantNames(selectedEvent);
+ const canManageOrigin=isFamilyAdmin()&&selectedEvent.organiserFamily===state.family.name;$('completeEvent').hidden=!canManageOrigin||selectedEvent.status==='completed';
  $('eventDetail').innerHTML=
-  '<p class="hint">Organised by <b>'+esc(selectedEvent.organiserFamily||selectedEvent.families[0])+'</b>. Every expense has its own allocation, entered by the person recording it. No default split or approval is applied.</p>'+
-  '<p><b>Event currency:</b> '+esc(currency)+' · <b>Participating families:</b> '+selectedEvent.families.length+'</p>'+
+  '<div class="event-detail-summary"><span class="event-role '+(eventFamilyRole(selectedEvent)==='Originator'?'originator':'participant')+'">'+esc(eventFamilyRole(selectedEvent))+'</span><span class="event-status">'+(selectedEvent.status==='completed'?'Completed':'Active')+'</span><p>'+esc(selectedEvent.date||'')+' · '+esc(currency)+'</p></div>'+
+  '<h3>Participating families</h3><div class="event-participant-list">'+participantRecords.map((participant,i)=>'<div class="event-participant"><span class="participant-avatar">'+(i+1)+'</span><div><strong>'+esc(participant.familyName)+(participant.adminName?' / '+esc(participant.adminName):'')+'</strong><small>'+(participant.role==='Originator'||i===0?'Originating family · Administrator':'Participating family · Administrator')+'</small></div></div>').join('')+'</div>'+
+  (canManageOrigin&&selectedEvent.inviteToken?'<div class="event-share-inline"><div><strong>Invite another family</strong><small>Only their current administrator can join.</small></div><button type="button" class="secondary" id="shareEventFromDetail">Copy link</button></div>':'')+
+  '<p class="hint">Every expense has its own allocation, entered by the person recording it. No default split or pre-approval is applied.</p>'+
+  '<p><b>Participating families:</b> '+participants.length+' · <b>Total expenses:</b> '+money(t.total,currency)+'</p>'+
   '<p><b>Total expenses:</b> '+money(t.total,currency)+'</p>'+
   '<div class="table-wrap"><table><thead><tr><th>Expense</th><th>Paid by</th><th>Allocation</th><th>Amount</th></tr></thead><tbody>'+
   (selectedEvent.expenses.map(x=>'<tr><td>'+esc(x.description)+'</td><td>'+esc(x.paidBy)+'</td><td>'+selectedEvent.families.map(f=>esc(f)+': '+money((x.allocations&&x.allocations[f])||0,x.currency||currency)).join('<br>')+'</td><td>'+money(x.amount,x.currency||currency)+'</td></tr>').join('')||'<tr><td colspan="4">No event expenses yet.</td></tr>')+
@@ -249,6 +267,7 @@ function openEvent(id){
   (selectedEvent.payments.map(p=>'<tr><td>'+esc(p.date)+'</td><td>'+esc(p.fromFamily)+'</td><td>'+esc(p.toFamily)+'</td><td>'+esc(p.note||'—')+'</td><td>'+money(p.amount,p.currency||currency)+'</td></tr>').join('')||'<tr><td colspan="5">No payments recorded yet.</td></tr>')+
   '</tbody></table></div><p class="hint">Net balance = expenses paid + payments received − allocated costs − payments sent. Positive means the family should receive money; negative means it owes money.</p>';
  $('eventDetailDialog').showModal();
+ const shareButton=$('shareEventFromDetail');if(shareButton)shareButton.onclick=()=>openEventInvitation(selectedEvent);
 }
 function renderExpenseAllocationRows(){
  const mode=$('allocationMode').value,container=$('allocationRows');
@@ -266,6 +285,8 @@ function updateAllocationTotal(){
 }
 $('allocationMode').onchange=renderExpenseAllocationRows;
 $('eventExpenseForm').elements.amount.addEventListener('input',updateAllocationTotal);
+$('completeEvent').onclick=()=>{if(!selectedEvent||!isFamilyAdmin()||selectedEvent.organiserFamily!==state.family.name){alert('Only the originating family administrator can complete this event.');return}if(!confirm('Mark this event as completed? It will no longer count toward the three active-event limit.'))return;selectedEvent.status='completed';selectedEvent.completedAt=new Date().toISOString();save();$('eventDetailDialog').close()};
+$('copyEventInvite').onclick=async()=>{const value=$('eventInviteUrl').value;try{await navigator.clipboard.writeText(value);$('eventInviteStatus').textContent='Invitation link copied. Share it with the other family administrator.'}catch(err){$('eventInviteUrl').focus();$('eventInviteUrl').select();$('eventInviteStatus').textContent='Select and copy the invitation link manually.'}};
 $('addEventExpense').onclick=()=>{
  $('eventExpenseForm').reset();$('eventExpenseForm').elements.eventId.value=selectedEvent.id;
  $('eventExpenseForm').elements.date.value=today();$('eventExpenseForm').elements.currency.value=selectedEvent.currency||state.preferences.defaultCurrency||'EUR';
@@ -318,6 +339,16 @@ $('copyFamilyInvite').onclick=async()=>{if(!requireFamilyAdmin('share a family i
 $('transferAdminForm').onsubmit=e=>{e.preventDefault();if(!requireFamilyAdmin('transfer administrator rights'))return;const f=new FormData(e.target),target=state.family.members.find(m=>m.id===f.get('newAdmin'));if(!target||target.id===state.family.adminUserId){alert('Select a different existing family member.');return}if(f.get('confirmTransfer')!=='on'){alert('Please confirm the transfer.');return}const from=currentMember();state.family.transferHistory.push({fromUserId:from.id,fromName:from.name,toUserId:target.id,toName:target.name,at:new Date().toISOString()});state.family.adminUserId=target.id;e.target.reset();save();$('transferStatus').textContent='Administrator responsibility transferred to '+target.name+'. You are now a normal member.'};
 
 $('reportCurrency').onchange=()=>render();
+const incomingInvite=new URLSearchParams(window.location.search).get('joinEvent');
+if(incomingInvite){
+ const cleanInviteUrl=new URL(window.location.href);cleanInviteUrl.searchParams.delete('joinEvent');window.history.replaceState({},document.title,cleanInviteUrl.toString());
+ const invitedEvent=state.events.find(event=>event.inviteToken===incomingInvite);
+ if(!invitedEvent)setTimeout(()=>alert('This invitation cannot be loaded on this device. The current GitHub Pages prototype stores event data in browser-local storage. Cross-device invitation acceptance requires the shared backend; no family has been added.'),250);
+ else if(!isFamilyAdmin())setTimeout(()=>alert('Only the current family administrator can accept a shared-event invitation.'),250);
+ else if(familyIsInEvent(invitedEvent))setTimeout(()=>alert('Your family is already participating in this event.'),250);
+ else if(activeEventsForFamily().length>=3)setTimeout(()=>alert('Your family is already in 3 active events. A paid-plan upgrade for the event creator is required for a fourth participation.'),250);
+ else{invitedEvent.families=Array.isArray(invitedEvent.families)?invitedEvent.families:[];invitedEvent.participants=Array.isArray(invitedEvent.participants)?invitedEvent.participants:[];invitedEvent.families.push(state.family.name);invitedEvent.participants.push({familyId:state.family.id,familyName:state.family.name,adminUserId:currentMember().id,adminName:currentMember().name,role:'Participant',joinedAt:new Date().toISOString()});save();setTimeout(()=>alert('Your family has joined '+invitedEvent.name+'. The registered family name and current administrator have been added.'),250)}
+}
 $('sharedReportCurrency').onchange=()=>render();
 $('reportFrom').onchange=()=>render();
 $('reportTo').onchange=()=>render();
