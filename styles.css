@@ -451,3 +451,39 @@ body[data-report-scope="shared"] #reports .report-personal-panel,body[data-repor
  body.printing-report #reports .report-filters{display:none!important}
  body.printing-report #reports .report-print-meta{display:block!important}
 }
+
+/* PR21: responsive entry dialogs and compact record actions */
+dialog#expenseDialog,dialog#eventExpenseDialog,dialog#eventPaymentDialog,dialog#eventDetailDialog{width:min(620px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:min(90dvh,900px);overflow:auto;padding:clamp(16px,2.4vw,28px);border:1px solid var(--theme-border,#dce5ef);border-radius:20px;box-shadow:0 24px 80px rgba(12,28,48,.25)}
+dialog#expenseDialog form,dialog#eventExpenseDialog form,dialog#eventPaymentDialog form{display:grid;gap:14px;min-width:0}
+dialog#expenseDialog .dialog-head,dialog#eventExpenseDialog .dialog-head,dialog#eventPaymentDialog .dialog-head{position:sticky;top:-1px;z-index:2;background:var(--theme-card,#fff);padding:2px 0 10px}
+dialog input,dialog select,dialog textarea{width:100%;min-width:0;max-width:100%;min-height:46px;font-size:16px}
+dialog label{min-width:0}
+dialog .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+dialog button{min-height:44px;touch-action:manipulation}
+.row-actions{white-space:nowrap;display:flex;gap:8px;align-items:center}
+.text-action{background:transparent;border:0;padding:6px 4px;color:var(--theme-strong,#0754a5);font-weight:750;cursor:pointer}
+.text-action.danger{color:#b42318}
+.shared-event-chooser{border:1px solid var(--theme-border,#dce5ef);border-radius:14px;padding:14px;margin:12px 0 18px;background:var(--theme-soft,#f7f9fc);min-width:0}
+.event-picker-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.event-picker-toolbar strong{margin-right:auto}
+.event-picker-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px}
+.event-picker-option{display:grid;grid-template-columns:18px minmax(0,1fr);grid-template-rows:auto auto;column-gap:9px;align-items:center;padding:10px;border:1px solid var(--theme-border,#dce5ef);border-radius:10px;background:var(--theme-card,#fff);min-width:0;cursor:pointer}
+.event-picker-option input{grid-row:1/3;width:18px;height:18px;min-height:0;margin:0}
+.event-picker-option span{font-weight:700;overflow-wrap:anywhere}
+.event-picker-option small{color:var(--theme-muted,#64748b)}
+#eventDetail .table-wrap{max-width:100%;overflow-x:auto}
+#eventDetail table{min-width:640px}
+@media(max-width:600px){
+ dialog#expenseDialog,dialog#eventExpenseDialog,dialog#eventPaymentDialog,dialog#eventDetailDialog{width:calc(100vw - 12px);max-width:calc(100vw - 12px);max-height:calc(100dvh - 12px);margin:auto;padding:15px;border-radius:16px}
+ dialog#expenseDialog .form-grid,dialog#eventExpenseDialog .form-grid,dialog#eventPaymentDialog .form-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+ dialog#expenseDialog form,dialog#eventExpenseDialog form,dialog#eventPaymentDialog form{gap:12px}
+ dialog .dialog-head h2{font-size:20px}
+ dialog input,dialog select,dialog textarea{min-height:48px}
+ dialog .full{width:100%;position:sticky;bottom:0}
+ .row-actions{gap:4px}
+ .row-actions .text-action{padding:8px 5px}
+ .shared-event-chooser{padding:11px}
+ .event-picker-list{grid-template-columns:minmax(0,1fr)}
+}
+
+@media print{#reports .shared-event-chooser{display:none!important}}
