@@ -220,18 +220,25 @@ function render(){
   const reportRows=groupedRows(personalMonthEntries,personalGroupMode,false);
  $('reportExpenseRows').innerHTML=reportRows||'<tr><td colspan="5">No expenses for the selected month.</td></tr>';
  $('reportCurrencyNote').textContent=selectedCurrency==='ALL'&&currencies.length>1?'Multiple currencies are kept separate. Select a single currency to view comparable pie charts and member totals.':'Report amounts use the selected expense currency; no currency conversion is applied.';
- const reportEvents=state.events.map(e=>({...e,expenses:(e.expenses||[]).filter(x=>(!fromDate||x.date>=fromDate)&&(!toDate||x.date<=toDate)),payments:(e.payments||[]).filter(x=>(!fromDate||x.date>=fromDate)&&(!toDate||x.date<=toDate))})).filter(e=>e.expenses.length||(e.payments||[]).length);
+ const reportEvents=state.events.map(e=>({...e,expenses:(e.expenses||[]).filter(x=>(!fromDate||!x.date||x.date>=fromDate)&&(!toDate||!x.date||x.date<=toDate)),payments:(e.payments||[]).filter(x=>(!fromDate||!x.date||x.date>=fromDate)&&(!toDate||!x.date||x.date<=toDate))})).filter(e=>e.expenses.length||(e.payments||[]).length);
  const sharedCurrencies=[...new Set(reportEvents.flatMap(e=>[...(e.expenses||[]).map(x=>x.currency||e.currency||'EUR'),...(e.payments||[]).map(x=>x.currency||e.currency||'EUR')]))].sort();
  const sharedSelect=$('sharedReportCurrency'),oldSharedCurrency=sharedSelect.value;
  sharedSelect.innerHTML='<option value="ALL">All currencies</option>'+sharedCurrencies.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
  sharedSelect.value=sharedCurrencies.includes(oldSharedCurrency)?oldSharedCurrency:'ALL';
  const chosenSharedCurrency=sharedSelect.value;
- const sharedEntries=reportEvents.flatMap(e=>e.expenses.filter(x=>chosenSharedCurrency==='ALL'||(x.currency||e.currency||'EUR')===chosenSharedCurrency).map(x=>({...x,eventName:e.name,eventCurrency:x.currency||e.currency||'EUR'})));
+ const sharedEntries=reportEvents.flatMap(e=>(e.expenses||[]).filter(x=>chosenSharedCurrency==='ALL'||(x.currency||e.currency||'EUR')===chosenSharedCurrency).map(x=>({...x,eventName:e.name,eventCurrency:x.currency||e.currency||'EUR'})));
  const sharedCategoryTotals={},sharedFamilyTotals={};
- sharedEntries.forEach(x=>{const cat=x.category||'Other';sharedCategoryTotals[cat]=(sharedCategoryTotals[cat]||0)+Number(x.amount);sharedFamilyTotals[x.paidBy]=(sharedFamilyTotals[x.paidBy]||0)+Number(x.amount)});
+ sharedEntries.forEach(x=>{
+  const amount=Number(x.amount)||0;
+  if(amount<=0)return;
+  const cat=String(x.category||'Other').trim()||'Other';
+  const payer=String(x.paidBy||'Unassigned').trim()||'Unassigned';
+  sharedCategoryTotals[cat]=(sharedCategoryTotals[cat]||0)+amount;
+  sharedFamilyTotals[payer]=(sharedFamilyTotals[payer]||0)+amount;
+ });
  const renderSharedPie=(targetId,totals,currency)=>{
   const entries=Object.entries(totals).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]),total=entries.reduce((s,[,v])=>s+v,0),target=$(targetId);
-  if(!entries.length){target.innerHTML='<p class="hint">No shared expense data for this period.</p>';return}
+  if(!entries.length){target.innerHTML='<div class="report-empty-state"><strong>No shared expenses to chart</strong><p>Record an expense inside a shared event, then refresh this report. Payments are shown separately and do not create expense-chart values.</p></div>';return}
   if(chosenSharedCurrency==='ALL'&&sharedCurrencies.length>1){target.innerHTML='<p class="hint">Select one currency to compare these amounts.</p>';return}
   const colors=['#1769aa','#18a078','#e6a23c','#8b6bc8','#d66b75','#4d9ca8','#8a9b45','#d18a52'];let cursor=0;
   const stops=entries.map(([n,v],i)=>{const from=cursor;cursor+=v/total*100;return colors[i%colors.length]+' '+from.toFixed(2)+'% '+cursor.toFixed(2)+'%'}).join(',');
@@ -473,19 +480,69 @@ function reportPrintMetadata(){
  $('personalReportPrintMeta').textContent='Period: '+period+'  ·  Group: '+personalGroup+'  ·  Currency: '+personalCurrency+'  ·  Month: '+month;
  $('sharedReportPrintMeta').textContent='Period: '+period+'  ·  Group: '+sharedGroup+'  ·  Currency: '+sharedCurrency;
 }
+const cleanupReportPrint=()=>{
+ document.body.classList.remove('printing-report','report-scope-personal','report-scope-shared','report-scope-combined');
+};
 $('printReport').onclick=()=>{
- const scope=$('reportScope').value;
- // Rebuild every report table/chart from the current filters immediately before printing.
+ const scope=$('reportScope').value||'shared';
  render();
  reportPrintMetadata();
  document.body.classList.remove('report-scope-personal','report-scope-shared','report-scope-combined');
  document.body.classList.add('printing-report','report-scope-'+scope);
- const cleanup=()=>document.body.classList.remove('printing-report','report-scope-personal','report-scope-shared','report-scope-combined');
- window.addEventListener('afterprint',cleanup,{once:true});
- // Allow the browser to lay out the freshly rendered report before opening print preview.
- window.setTimeout(()=>window.print(),120);
- window.setTimeout(cleanup,3000);
+ window.addEventListener('afterprint',cleanupReportPrint,{once:true});
+ // Do not use a short timeout to remove print mode: Chrome's print preview can remain open.
+ requestAnimationFrame(()=>window.print());
 };
+window.addEventListener('beforeprint',()=>{
+ render();
+ reportPrintMetadata();
+});
+window.addEventListener('afterprint',cleanupReportPrint);
+// Local-only two-family report fixture. It creates a separate event and never alters a real event.
+const DEMO_SHARED_EVENT_ID='trackandshare-demo-two-family-report';
+const DEMO_LEGACY_EXPENSE_ID='demo-report-expense';
+const DEMO_LEGACY_PAYMENT_ID='demo-report-payment';
+function createDemoSharedEvent(){
+ if(!new URLSearchParams(location.search).has('devtools'))return;
+ const origin=state.family.name,second='Family2/Demo Admin',currency=state.preferences.defaultCurrency||'EUR',date=today();
+ if(origin===second){$('demoSharedEventStatus').textContent='Rename your own family before creating the sample event.';return}
+ state.events=state.events.filter(e=>e.id!==DEMO_SHARED_EVENT_ID);
+ state.events.push({
+  id:DEMO_SHARED_EVENT_ID,name:'DEMO — Two-family settlement',date,currency,
+  organiserFamily:origin,organiserFamilyId:state.family.id,organiserMember:currentMember().name,organiserAdminUserId:currentMember().id,
+  families:[origin,second],
+  participants:[
+   {familyId:state.family.id,familyName:origin,adminUserId:currentMember().id,adminName:currentMember().name,role:'Originator',joinedAt:new Date().toISOString()},
+   {familyId:'demo-family-2',familyName:second,adminUserId:'demo-admin-2',adminName:'Demo Admin',role:'Participant',joinedAt:new Date().toISOString()}
+  ],
+  inviteToken:'',status:'active',createdAt:new Date().toISOString(),
+  expenses:[{id:'demo-two-family-expense',date,description:'DEMO — Shared transport',category:'Transport',amount:100,currency,paidBy:origin,allocationMode:'fixed',allocationInputs:{[origin]:50,[second]:50},allocations:{[origin]:50,[second]:50},enteredBy:currentMember().name}],
+  payments:[{id:'demo-two-family-payment',date,amount:20,currency,fromFamily:second,toFamily:origin,note:'DEMO — Partial settlement',enteredBy:currentMember().name}]
+ });
+ save();
+ show('events');
+ $('demoSharedEventStatus').textContent='Sample event created separately. Open Shared events → View event. The report should show both families and a '+money(70,currency)+' receivable for '+origin+'.';
+}
+function removeDemoSharedEventData(){
+ if(!new URLSearchParams(location.search).has('devtools'))return;
+ const demoFamily='Family2/Demo Admin';
+ state.events=state.events.filter(e=>e.id!==DEMO_SHARED_EVENT_ID);
+ state.events.forEach(e=>{
+  e.expenses=(e.expenses||[]).filter(x=>![DEMO_LEGACY_EXPENSE_ID,'demo-two-family-expense'].includes(x.id));
+  e.payments=(e.payments||[]).filter(x=>![DEMO_LEGACY_PAYMENT_ID,'demo-two-family-payment'].includes(x.id));
+  if(Array.isArray(e.families))e.families=e.families.filter(f=>f!==demoFamily);
+  if(Array.isArray(e.participants))e.participants=e.participants.filter(p=>p.familyName!==demoFamily&&p.familyId!=='demo-family-2');
+  (e.expenses||[]).forEach(x=>{if(x.allocations&&typeof x.allocations==='object')delete x.allocations[demoFamily];if(x.allocationInputs&&typeof x.allocationInputs==='object')delete x.allocationInputs[demoFamily]});
+ });
+ save();
+ $('demoSharedEventStatus').textContent='Removed the sample event and the exact demo-only records previously added by the test script. Other event records were left unchanged.';
+}
+if(new URLSearchParams(location.search).has('devtools')){
+ $('demoSharedEventTools').hidden=false;
+ $('createDemoSharedEvent').onclick=createDemoSharedEvent;
+ $('removeDemoSharedEvent').onclick=removeDemoSharedEventData;
+}
+
 let deferredPrompt;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('installBtn').hidden=false});$('installBtn').onclick=async()=>{if(deferredPrompt){deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$('installBtn').hidden=true}else alert('On iPhone: open in Safari, tap Share, then Add to Home Screen.');};
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(console.error));
 
