@@ -47,6 +47,7 @@ const requireFamilyAdmin=action=>{if(isFamilyAdmin())return true;alert('Only the
 let selectedEvent=null;
 const money=(n,c=state.preferences.defaultCurrency||'EUR')=>new Intl.NumberFormat(undefined,{style:'currency',currency:c}).format(Number(n||0));
 const save=()=>{localStorage.setItem(KEY,JSON.stringify(state));render()};
+const applyTheme=()=>{const allowed=['ocean','midnight','forest','sand','rose'];const theme=allowed.includes(state.preferences.theme)?state.preferences.theme:'ocean';document.body.dataset.theme=theme;if($('themeSelect'))$('themeSelect').value=theme};
 const $=id=>document.getElementById(id);
 function show(view){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===view));document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view===view));}
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>show(b.dataset.view));
@@ -111,13 +112,39 @@ function pieSvgMarkup(entries,total,palette,label){
  return '<svg class="pie-disc" width="160" height="160" viewBox="0 0 180 180" preserveAspectRatio="xMidYMid meet" role="img" aria-label="'+esc(label)+'" xmlns="http://www.w3.org/2000/svg" style="display:block;flex:0 0 160px;overflow:visible">'+paths+'</svg>';
 }
 function render(){
+ applyTheme();
  const ptotal=state.personal.reduce((s,x)=>s+Number(x.amount),0);
  $('homePersonal').textContent=money(ptotal);
  $('personalTotal').textContent=money(ptotal);
  $('personalCount').textContent=state.personal.length;
  $('homeEvents').textContent=state.events.length;
  $('homeBalance').textContent=money(state.events.reduce((s,e)=>s+Object.values(eventTotals(e).net).reduce((a,b)=>a+b,0),0));
- $('personalRows').innerHTML=state.personal.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.description)}</td><td>${esc(x.category)}</td><td>${esc(payerDisplayName(x))}</td><td class="num">${money(x.amount,x.currency)}</td></tr>`).join('')||'<tr><td colspan="5">No personal expenses yet.</td></tr>';
+ const groupMode=$('expenseGroupBy').value||state.preferences.expenseGroupBy||'date';
+ $('expenseGroupBy').value=groupMode;
+ state.preferences.expenseGroupBy=groupMode;
+ const groupLabel=expense=>{
+  const date=String(expense.date||'Undated');
+  if(groupMode==='month'){
+   if(!/^\d{4}-\d{2}/.test(date))return 'Undated';
+   const [year,month]=date.split('-').map(Number);
+   return new Date(year,month-1,1).toLocaleDateString(undefined,{month:'long',year:'numeric'});
+  }
+  if(groupMode==='category')return expense.category||'Other';
+  if(groupMode==='person')return payerDisplayName(expense);
+  return date==='Undated'?'Undated':new Date(date+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'});
+ };
+ const groupedExpenses=new Map();
+ state.personal.forEach(expense=>{const key=groupLabel(expense);if(!groupedExpenses.has(key))groupedExpenses.set(key,[]);groupedExpenses.get(key).push(expense)});
+ const groupEntries=[...groupedExpenses.entries()].sort((a,b)=>{
+  if(groupMode==='date'||groupMode==='month')return b[1].reduce((v,x)=>x.date>v?x.date:v,'').localeCompare(a[1].reduce((v,x)=>x.date>v?x.date:v,''));
+  return a[0].localeCompare(b[0],undefined,{sensitivity:'base'});
+ });
+ $('personalGroups').innerHTML=groupEntries.map(([label,expenses])=>{
+  const ordered=expenses.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const currencies=[...new Set(ordered.map(x=>x.currency||state.preferences.defaultCurrency||'EUR'))];
+  const subtotal=currencies.map(currency=>money(ordered.filter(x=>(x.currency||state.preferences.defaultCurrency||'EUR')===currency).reduce((sum,x)=>sum+Number(x.amount||0),0),currency)).join(' · ');
+  return '<details class="expense-group" open><summary><span class="expense-group-title">'+esc(label)+'</span><span class="expense-group-meta">'+ordered.length+' '+(ordered.length===1?'entry':'entries')+' · '+subtotal+'</span></summary><div class="table-wrap"><table class="expense-group-table"><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Paid by</th><th class="num">Amount</th></tr></thead><tbody>'+ordered.map(x=>'<tr><td>'+esc(x.date||'—')+'</td><td>'+esc(x.description)+'</td><td>'+esc(x.category||'Other')+'</td><td>'+esc(payerDisplayName(x))+'</td><td class="num">'+money(x.amount,x.currency)+'</td></tr>').join('')+'</tbody></table></div></details>';
+ }).join('')||'<div class="empty-expenses"><span>Nothing recorded yet</span><p>Add your first expense to start tracking your family spending.</p></div>';
  $('eventList').innerHTML=state.events.map(e=>`<article class="event-card"><h3>${esc(e.name)}</h3><p>${e.date} · ${e.families.length} families · ${e.expenses.length} expenses</p><strong>${money(eventTotals(e).total)}</strong><p>Payment reminders: ${e.reminders.enabled?'On · '+e.reminders.frequency:'Off'}</p><button class="secondary" data-event="${e.id}">Open event</button></article>`).join('')||'<div class="panel">No shared events yet. Create one when you are ready to share expenses.</div>';
  $('reportPersonal').textContent=money(ptotal);
  const currencySelect=$('reportCurrency'),currencies=[...new Set(state.personal.map(x=>x.currency||state.preferences.defaultCurrency||'EUR'))].sort();
@@ -312,6 +339,10 @@ function setRateStatus(message){$('rateStatus').textContent=message}
 function showConverted(rate,source,updated){const from=$('rateFrom').value,to=$('rateTo').value,amount=Number($('convertAmount').value||0);$('convertedAmount').textContent=money(amount*rate,to);$('rateDetails').textContent=`1 ${from} = ${Number(rate).toFixed(6)} ${to} · ${source} · ${updated}`}
 async function refreshOnlineRate(){const from=$('rateFrom').value,to=$('rateTo').value;if(from===to){showConverted(1,'Identity rate','Not required');setRateStatus('Same currency selected.');return}setRateStatus('Connecting to exchange-rate service…');try{const url=`https://api.frankfurter.app/latest?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw new Error(`Rate service returned ${response.status}`);const data=await response.json();const rate=Number(data.rates?.[to]);if(!Number.isFinite(rate)||rate<=0)throw new Error('No valid rate returned');const saved={rate,from,to,source:'Online · Frankfurter',retrievedAt:new Date().toISOString(),referenceDate:data.date||new Date().toISOString().slice(0,10)};state.rateCache[currencyKey(from,to)]=saved;save();$('manualRate').value=rate;showConverted(rate,'Online rate',saved.referenceDate);setRateStatus(`Online rate retrieved. Reference date: ${saved.referenceDate}. The provider may publish rates on business days rather than continuously.`)}catch(err){const cached=state.rateCache[currencyKey(from,to)];if(cached){showConverted(cached.rate,'Cached — may be outdated',`${cached.referenceDate} (retrieved ${new Date(cached.retrievedAt).toLocaleString()})`);setRateStatus(`Could not refresh online. Using last saved rate. ${err.message}`)}else setRateStatus(`No online rate and no cached rate available. Enter a manual rate. ${err.message}`)}}
 $('defaultCurrency').value=state.preferences.defaultCurrency||'EUR';
+$('themeSelect').value=state.preferences.theme||'ocean';
+$('themeSelect').onchange=()=>{state.preferences.theme=$('themeSelect').value;save()};
+$('expenseGroupBy').value=state.preferences.expenseGroupBy||'date';
+$('expenseGroupBy').onchange=()=>{state.preferences.expenseGroupBy=$('expenseGroupBy').value;save()};
 $('saveCurrencyPreference').onclick=()=>{state.preferences.defaultCurrency=$('defaultCurrency').value;save();setRateStatus(`Personal default currency saved: ${state.preferences.defaultCurrency}. Existing expenses are unchanged.`)};
 $('refreshRate').onclick=refreshOnlineRate;
 $('useManualRate').onclick=()=>{const from=$('rateFrom').value,to=$('rateTo').value,rate=Number($('manualRate').value);if(from===to){showConverted(1,'Identity rate','Not required');return}if(!Number.isFinite(rate)||rate<=0){setRateStatus('Enter a valid positive manual exchange rate.');return}const saved={rate,from,to,source:'Manual',retrievedAt:new Date().toISOString(),referenceDate:'User supplied'};state.rateCache[currencyKey(from,to)]=saved;save();showConverted(rate,'Manual rate',new Date(saved.retrievedAt).toLocaleString());setRateStatus('Manual rate saved on this device. It is not independently verified.')};
