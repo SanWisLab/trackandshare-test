@@ -65,7 +65,9 @@ function moneyCandidates(line){
  const out=[];MONEY_RE.lastIndex=0;let m;
  while((m=MONEY_RE.exec(line.text))){
   const before=line.text.slice(Math.max(0,m.index-5),m.index),after=line.text.slice(m.index+m[0].length,m.index+m[0].length+5);
-  const value=parseMoney(m[0]);if(value===null)continue;\n  const hasCurrency=/€|eur|usd|gbp|chf|£|\\$|₹|pln|czk|sek|nok|dkk|huf|cad|aud/i.test(line.text);\n  const hasDecimal=/[,.]\\d{1,3}$/.test(m[0]);\n  if(!hasCurrency&&!hasDecimal)continue;
+  const value=parseMoney(m[0]);if(value===null)continue;
+  const hasCurrency=/€|eur|usd|gbp|chf|£|\$|₹|pln|czk|sek|nok|dkk|huf|cad|aud/i.test(line.text);
+  const hasDecimal=/[,.]\d{1,3}$/.test(m[0]);\n  if(!hasCurrency&&!hasDecimal)continue;
   // Avoid date fragments and bare long identifiers.
   if(/\d[./-]$/.test(before)||/^[./-]\d/.test(after))continue;
   out.push({value,token:m[0],index:m.index});
