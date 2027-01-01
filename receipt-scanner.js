@@ -148,7 +148,7 @@ function extract(data,options){
 
  // Merchant: look for a brand-like name in the header area. Avoid addresses,
  // registration/tax lines, contact details, receipt metadata and payment terminal text.
- const merchantCandidates=rows.filter(r=>r.text.length>=3&&r.text.length<=64&&/[A-Za-zÀ-ž]{3}/.test(r.text)&&!MERCHANT_NEGATIVE.test(r.text)&&!/\d|@|https?:|www\./i.test(r.text)&&(r.top===null||r.top<=.28))
+ const merchantCandidates=rows.filter(r=>r.text.length>=3&&r.text.length<=64&&/[A-Za-zÀ-ž]{3}/.test(r.text)&&!MERCHANT_NEGATIVE.test(r.text)&&!/@|https?:|www\./i.test(r.text)&&!/(?:^|\D)\d{5,}(?:\D|$)/.test(r.text)&&(r.top===null||r.top<=.28))
   .map(r=>{
    const words=r.text.split(' ').filter(Boolean),ocr=r.confidence/100,top=r.top===null?0:Math.max(0,.18*(1-r.top/.28));
    const brandShape=/^[A-ZÀ-Þ0-9 &'.,-]+$/.test(r.text)? .07:0;
