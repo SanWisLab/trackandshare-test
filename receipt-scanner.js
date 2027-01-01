@@ -93,86 +93,90 @@ function extract(data,options){
  const rows=makeRows(data);
  if(!rows.length)return {date:emptyField(),amount:emptyField(),merchant:emptyField(),description:emptyField(),category:'Other',items:[],layoutAvailable:false,lineCount:0};
  const positioned=rows.filter(r=>r.box),minY=positioned.length?Math.min(...positioned.map(r=>r.box.y0)):0,maxY=positioned.length?Math.max(...positioned.map(r=>r.box.y1)):1,totalH=Math.max(1,maxY-minY);
- const avgH=positioned.length?positioned.reduce((s,r)=>s+r.box.h,0)/positioned.length:12;
  rows.forEach(r=>r.top=r.box?(r.box.y0-minY)/totalH:null);
  rows.sort((a,b)=>a.box&&b.box?a.box.cy-b.box.cy:a.index-b.index);
- const near=(row,multiplier=2.2)=>row.box?rows.filter(r=>r!==row&&r.box&&Math.abs(r.box.cy-row.box.cy)<=Math.max(avgH*multiplier,8)).map(r=>({...r,gap:Math.abs(r.box.cy-row.box.cy)})).sort((a,b)=>a.gap-b.gap):[];
- const evidenceContext=row=>[row.text,...near(row).slice(0,3).map(r=>r.text)].join(' | ');
- const make=(value,score,evidence)=>({value,confidence:clamp(score),evidence});
- const field=(candidates,threshold,margin)=>{
-  const sorted=candidates.slice().sort((a,b)=>b.confidence-a.confidence);
-  const first=sorted[0],second=sorted[1];
-  const safe=first&&first.confidence>=threshold&&(!second||first.confidence-second.confidence>=margin);
-  return {value:safe?first.value:'',confidence:first?first.confidence:0,evidence:first?first.evidence:'',candidates:sorted.slice(0,5)};
- };
+ const bottom=r=>r.top===null?0:r.top;
+ const make=(value,confidence,evidence)=>({value,confidence:clamp(confidence),evidence,candidates:[]});
 
- // Date: require a date-specific label or a clear purchase/transaction context.
- const dateCandidates=[];
- rows.forEach(row=>{
+ // DATE: take a real calendar date. A date label is strongest; otherwise accept
+ // a single explicit date in the receipt header/body, never a due/expiry date.
+ const dateHits=[];
+ rows.forEach(r=>{
+  if(DATE_NEGATIVE.test(r.text))return;
   DATE_RE.lastIndex=0;let m;
-  while((m=DATE_RE.exec(row.text))){
-   const token=m[0],value=parseDateToken(token,options.dateOrder||'DMY');if(!value)continue;
-   const ctx=evidenceContext(row);
-   if(DATE_NEGATIVE.test(row.text))continue;
-   const labelled=DATE_LABEL.test(ctx),ocr=row.confidence/100,top=row.top!==null&&row.top<.55;
-   if(!labelled&&!top)continue;
-   const score=(labelled?.58:.34)+ocr*.25+(top?.08:0)+(row.box?.w?Math.min(.04,row.box.w/10000):0);
-   dateCandidates.push(make(value,score,row.text));
+  while((m=DATE_RE.exec(r.text))){
+   const value=parseDateToken(m[0],options.dateOrder||'DMY');
+   if(!value)continue;
+   const labelled=DATE_LABEL.test(r.text);
+   const header=r.top===null||r.top<.72;
+   if(labelled||header)dateHits.push({value,score:labelled?.98:.84,evidence:r.text,index:r.index});
   }
  });
- const datesUnique=dedupe(dateCandidates);
+ const dateValues=[...new Set(dateHits.map(x=>x.value))];
+ const dateHit=dateHits.sort((a,b)=>b.score-a.score)[0];
+ const date=dateHit&&(dateHit.score>=.95||dateValues.length===1)?make(dateHit.value,dateHit.score,dateHit.evidence):emptyField();
 
- // Amount: pair totals labels and numeric rows by vertical proximity, while penalising
- // tax/subtotal/payment/change contexts. Keep all candidates visible for human review.
- const amountCandidates=[];
- rows.forEach(row=>{
-  const ctx=evidenceContext(row);
-  if(TOTAL_NEGATIVE.test(row.text))return;
-  const nums=moneyCandidates(row);if(!nums.length)return;
-  const labelHere=TOTAL_LABEL.test(row.text);
-  const labelNear=near(row,2.8).filter(r=>TOTAL_LABEL.test(r.text)&&!TOTAL_NEGATIVE.test(r.text));
-  const nearestLabel=labelNear[0];
-  const label=labelHere||!!nearestLabel;
-  const bottom=row.top!==null&&row.top>.55;
-  const currency=/€|eur|usd|gbp|chf|£|\$|₹|pln|czk|sek|nok|dkk|huf|cad|aud/i.test(row.text);
-  const ocr=row.confidence/100;
-  const distance=nearestLabel?nearestLabel.gap:0;
-  const proximity=nearestLabel?Math.max(0,.12-distance/(avgH*2.8)*.12):0;
-  nums.forEach(n=>{
-   let score=(labelHere?.64:label?.53:.12)+ocr*.22+(bottom?.08:0)+(currency?.06:0)+proximity;
-   if(nums.length>1)score-=.08;
-   amountCandidates.push(make(n.value,score,row.text));
-  });
+ // AMOUNT: identify currency-bearing amounts (currency may be on the same OCR
+ // row or an adjacent token row). Prefer an explicit payable-total label. If no
+ // total label exists, use the lowest valid currency amount on the receipt.
+ const amountHits=[];
+ rows.forEach((r,i)=>{
+  if(TOTAL_NEGATIVE.test(r.text))return;
+  const nums=moneyCandidates(r);
+  const adjacentCurrency=[r,rows[i-1],rows[i+1]].filter(Boolean).some(x=>/€|eur|usd|gbp|chf|£|\$|₹|pln|czk|sek|nok|dkk|huf|cad|aud/i.test(x.text));
+  const hasCurrency=/€|eur|usd|gbp|chf|£|\$|₹|pln|czk|sek|nok|dkk|huf|cad|aud/i.test(r.text)||adjacentCurrency;
+  if(!hasCurrency)return;
+  const labelled=TOTAL_LABEL.test(r.text);
+  const nearbyLabel=rows.some((x,j)=>x!==r&&TOTAL_LABEL.test(x.text)&&!TOTAL_NEGATIVE.test(x.text)&&Math.abs(j-i)<=2);
+  nums.forEach(n=>amountHits.push({value:n.value,score:labelled?1:nearbyLabel?.96:.86,evidence:r.text,index:r.index,position:i,labelled:labelled||nearbyLabel}));
  });
- const amountsUnique=dedupe(amountCandidates);
+ // When OCR puts currency in a separate row, join it to the preceding numeric row.
+ rows.forEach((r,i)=>{
+  if(!/€|eur|usd|gbp|chf|£|\$|₹|pln|czk|sek|nok|dkk|huf|cad|aud/i.test(r.text)||moneyCandidates(r).length)return;
+  const prev=rows[i-1];if(!prev||TOTAL_NEGATIVE.test(prev.text))return;
+  const nums=moneyCandidates(prev);if(!nums.length)return;
+  const labelled=TOTAL_LABEL.test(prev.text)||rows.some((x,j)=>TOTAL_LABEL.test(x.text)&&Math.abs(j-(i-1))<=2);
+  nums.forEach(n=>amountHits.push({value:n.value,score:labelled?.96:.86,evidence:prev.text+' '+r.text,index:prev.index,position:i-1,labelled}));
+ });
+ let amount=emptyField();
+ if(amountHits.length){
+  // A total label wins. Otherwise the last eligible currency amount wins.
+  const labelled=amountHits.filter(x=>x.labelled);
+  const pool=labelled.length?labelled:amountHits;
+  pool.sort((a,b)=>b.position-a.position);
+  const chosen=pool[0];
+  // If two different payable-total labels compete, avoid inventing certainty.
+  const distinct=new Set(labelled.map(x=>x.value));
+  if(!labelled.length||distinct.size===1)amount=make(chosen.value,chosen.score,chosen.evidence);
+ }
 
- // Merchant: look for a brand-like name in the header area. Avoid addresses,
- // registration/tax lines, contact details, receipt metadata and payment terminal text.
- const merchantCandidates=rows.filter(r=>r.text.length>=3&&r.text.length<=64&&/[A-Za-zÀ-ž]{3}/.test(r.text)&&!MERCHANT_NEGATIVE.test(r.text)&&!/@|https?:|www\./i.test(r.text)&&!/(?:^|\D)\d{5,}(?:\D|$)/.test(r.text)&&(r.top===null||r.top<=.28))
-  .map(r=>{
-   const words=r.text.split(' ').filter(Boolean),ocr=r.confidence/100,top=r.top===null?0:Math.max(0,.18*(1-r.top/.28));
-   const brandShape=/^[A-ZÀ-Þ0-9 &'.,-]+$/.test(r.text)? .07:0;
-   const score=.35+ocr*.25+top+brandShape+(words.length>=1&&words.length<=4?.06:0);
-   return make(r.text,score,r.text);
-  });
- const merchantsUnique=dedupe(merchantCandidates);
+ // MERCHANT: first plausible business-name line at the top. Do not rank arbitrary
+ // later text above it; skip obvious address, receipt and terminal metadata.
+ const merchantRows=rows.filter(r=>{
+  if(r.text.length<2||r.text.length>70||!/\p{L}{2}/u.test(r.text))return false;
+  if(MERCHANT_NEGATIVE.test(r.text)||/@|https?:|www\./i.test(r.text))return false;
+  if(/\b\d{4,}\b/.test(r.text)&&!/^\s*\d{1,2}[- ]?[A-Z]/i.test(r.text))return false;
+  if(r.top!==null&&r.top>.35)return false;
+  return true;
+ });
+ const merchantRow=merchantRows[0];
+ const merchant=merchantRow?make(merchantRow.text,.92,merchantRow.text):emptyField();
 
- // Item rows: accept price-bearing lines in the body, but never totals, taxes,
- // tender/change or metadata. Require a plausible text/price combination.
- const itemCandidates=[];
+ // DESCRIPTION: item names are the text portions of priced rows. Preserve the
+ // printed wording and order; filter tax, total, payment and receipt metadata.
+ const items=[];
  rows.forEach(r=>{
-  DATE_RE.lastIndex=0;if(r.text.length<4||r.text.length>110||ITEM_NEGATIVE.test(r.text)||DATE_RE.test(r.text))return;
-  const nums=moneyCandidates(r);if(!nums.length)return;
-  const name=r.text.replace(MONEY_RE,' ').replace(/(?:€|eur|usd|gbp|chf|£|\$)\s*/ig,' ').replace(/^\s*\d+\s*(?:x|×)\s*/i,' ').replace(/\s+/g,' ').trim().replace(/[\s\-:]+$/,'');
-  if(name.length<2||!/[A-Za-zÀ-ž]{2}/.test(name))return;
-  const middle=r.top!==null&&r.top>.12&&r.top<.88,ocr=r.confidence/100;
-  itemCandidates.push(make(name,.35+ocr*.28+(middle?.13:0)+(nums.length===1?.06:0),r.text));
+  DATE_RE.lastIndex=0;
+  if(r.text.length<3||r.text.length>120||ITEM_NEGATIVE.test(r.text)||DATE_RE.test(r.text))return;
+  const nums=moneyCandidates(r);
+  const hasCurrency=/€|eur|usd|gbp|chf|£|\$|₹|pln|czk|sek|nok|dkk|huf|cad|aud/i.test(r.text);
+  if(!nums.length||!hasCurrency)return;
+  let name=r.text.replace(MONEY_RE,' ').replace(/(?:€|eur|usd|gbp|chf|£|\$)\s*/ig,' ').replace(/^\s*\d+\s*(?:x|×)\s*/i,' ').replace(/\s+/g,' ').trim().replace(/[\s\-:]+$/,'');
+  if(name.length<2||!/\p{L}{2}/u.test(name))return;
+  if(!items.some(x=>x.toLocaleLowerCase()===name.toLocaleLowerCase()))items.push(name);
  });
- const items=dedupe(itemCandidates).filter(x=>x.confidence>=.58);
- const descriptionValue=items.length?items.map(x=>x.value).join(', '):'';
- const description=field(descriptionValue?[make(descriptionValue,Math.min(...items.map(x=>x.confidence)),items.map(x=>x.evidence).join(' | '))]:[],.66,.02);
- const date=field(datesUnique,.78,.08),amount=field(amountsUnique,.78,.10),merchant=field(merchantsUnique,.70,.08);
- const textForCategory=[merchant.value,...items.map(x=>x.value)].join(' ').toLowerCase();
+ const description=items.length?make(items.join(', '),.88,items.join(' | ')):emptyField();
+ const textForCategory=[merchant.value,...items].join(' ').toLowerCase();
  const categories=[
   ['Transport',/\b(fuel|diesel|petrol|gasoline|benzin|kraftstoff|parking|parkgebühr|garage|taxi|uber|bus|train|bahn|ticket|vignette|maut)\b/],
   ['Travel',/\b(hotel|hostel|booking|accommodation|unterkunft|flight|airline|airport|reise|travel|zimmer|nächtigung)\b/],
@@ -181,7 +185,7 @@ function extract(data,options){
   ['Housing',/\b(miete|rent|mortgage|wohnung|hausverwaltung|property)\b/],
   ['Groceries',/\b(supermarkt|lebensmittel|grocery|groceries|billa|spar|hofer|lidl|aldi|rewe|milk|bread|brot|obst|gemüse|fleisch|cheese|käse)\b/]
  ];
- return {date,amount,merchant,description,category:(categories.find(c=>c[1].test(textForCategory))||['Other'])[0],items:items.map(x=>x.value),layoutAvailable:positioned.length>=3,lineCount:rows.length};
+ return {date,amount,merchant,description,category:(categories.find(c=>c[1].test(textForCategory))||['Other'])[0],items,layoutAvailable:positioned.length>=3,lineCount:rows.length};
 }
 function emptyField(){return {value:'',confidence:0,evidence:'',candidates:[]}}
 function dedupe(items){
