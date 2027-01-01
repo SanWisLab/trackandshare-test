@@ -456,14 +456,35 @@ $('exportReportExcel').onclick=()=>{
  const rootRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>';
  const blob=zipWorkbook([{name:'[Content_Types].xml',content:contentTypes},{name:'_rels/.rels',content:rootRels},{name:'xl/workbook.xml',content:workbook},{name:'xl/_rels/workbook.xml.rels',content:workbookRels},...files]),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='TrackAndShare-'+scope+'-report.xlsx';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
+function reportPeriodLabel(){
+ const from=$('reportFrom').value,to=$('reportTo').value;
+ const fmt=value=>value?new Date(value+'T00:00:00').toLocaleDateString(undefined,{day:'2-digit',month:'2-digit',year:'numeric'}):'';
+ if(from&&to)return fmt(from)+' to '+fmt(to);
+ if(from)return 'From '+fmt(from);
+ if(to)return 'Up to '+fmt(to);
+ return 'All dates';
+}
+function reportPrintMetadata(){
+ const personalGroup=$('reportPersonalGroupBy').selectedOptions[0]?.textContent||'Date';
+ const personalCurrency=$('reportCurrency').value==='ALL'?'All currencies':$('reportCurrency').value;
+ const sharedGroup=$('reportSharedGroupBy').selectedOptions[0]?.textContent||'Date';
+ const sharedCurrency=$('sharedReportCurrency').value==='ALL'?'All currencies':$('sharedReportCurrency').value;
+ const period=reportPeriodLabel();
+ $('personalReportPrintMeta').textContent='Period: '+period+'  ·  Group: '+personalGroup+'  ·  Currency: '+personalCurrency;
+ $('sharedReportPrintMeta').textContent='Period: '+period+'  ·  Group: '+sharedGroup+'  ·  Currency: '+sharedCurrency;
+}
 $('printReport').onclick=()=>{
  const scope=$('reportScope').value;
+ // Rebuild every report table/chart from the current filters immediately before printing.
+ render();
+ reportPrintMetadata();
  document.body.classList.remove('report-scope-personal','report-scope-shared','report-scope-combined');
  document.body.classList.add('printing-report','report-scope-'+scope);
  const cleanup=()=>document.body.classList.remove('printing-report','report-scope-personal','report-scope-shared','report-scope-combined');
  window.addEventListener('afterprint',cleanup,{once:true});
- window.print();
- setTimeout(cleanup,1500);
+ // Allow the browser to lay out the freshly rendered report before opening print preview.
+ window.setTimeout(()=>window.print(),120);
+ window.setTimeout(cleanup,3000);
 };
 let deferredPrompt;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('installBtn').hidden=false});$('installBtn').onclick=async()=>{if(deferredPrompt){deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$('installBtn').hidden=true}else alert('On iPhone: open in Safari, tap Share, then Add to Home Screen.');};
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(console.error));
