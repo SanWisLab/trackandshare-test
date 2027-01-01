@@ -60,6 +60,16 @@ const applyTheme=()=>{const allowed=['ocean','midnight','forest','sand','rose'];
 const $=id=>document.getElementById(id);
 function show(view){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===view));document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view===view));}
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>show(b.dataset.view));
+const eventListElement=$('eventList');
+if(eventListElement)eventListElement.addEventListener('click',event=>{
+ const viewButton=event.target.closest('[data-event]');
+ if(viewButton&&eventListElement.contains(viewButton)){openEvent(viewButton.dataset.event);return}
+ const inviteButton=event.target.closest('[data-invite-event]');
+ if(inviteButton&&eventListElement.contains(inviteButton)){
+  const eventRecord=state.events.find(x=>x.id===inviteButton.dataset.inviteEvent);
+  if(eventRecord)openEventInvitation(eventRecord);
+ }
+});
 
 function memberDisplayName(member){return (state.family.name||state.family.familyName||'Family')+'/'+(member.name||member.displayName||member.email||'Unnamed member')}
 function payerDisplayName(expense){
@@ -193,7 +203,7 @@ function render(){
  pie('categoryPie',categoryTotals,selectedCurrency==='ALL'?(currencies[0]||'EUR'):selectedCurrency);
  pie('memberPie',memberTotals,selectedCurrency==='ALL'?(currencies[0]||'EUR'):selectedCurrency);
  const memberRows=Object.entries(memberTotals).sort((a,b)=>b[1]-a[1]).map(([name,value])=>'<tr><td>'+esc(name)+'</td><td class="num">'+money(value,selectedCurrency==='ALL'?(currencies[0]||'EUR'):selectedCurrency)+'</td><td class="num">'+currencyExpenses.filter(x=>payerDisplayName(x)===name).length+'</td></tr>').join('');
- $('memberTotalsRows').innerHTML=memberRows||'<tr><td colspan="3">No member expenses for this currency.</td></tr>';
+ const memberTotalsTarget=$('memberTotalsRows');if(memberTotalsTarget)memberTotalsTarget.innerHTML=memberRows||'<tr><td colspan="3">No member expenses for this currency.</td></tr>';
  const monthSelect=$('reportMonth'),oldMonth=monthSelect.value,months=[...new Set(currencyExpenses.map(x=>(x.date||'').slice(0,7)).filter(Boolean))].sort().reverse();
  monthSelect.innerHTML='<option value="ALL">All months</option>'+months.map(m=>'<option value="'+m+'">'+m+'</option>').join('');
  monthSelect.value=months.includes(oldMonth)?oldMonth:'ALL';
@@ -282,8 +292,7 @@ function render(){
  $('sharedExpenseRows').innerHTML=groupedRows(sharedEntries,$('reportSharedGroupBy').value||'date',true)||'<tr><td colspan="6">No shared expenses in this date range.</td></tr>';
  const paymentRows=reportEvents.flatMap(e=>(e.payments||[]).filter(p=>chosenSharedCurrency==='ALL'||(p.currency||e.currency||'EUR')===chosenSharedCurrency).map(p=>'<tr><td>'+esc(p.date||'—')+'</td><td>'+esc(e.name)+'</td><td>'+esc(p.fromFamily||'—')+'</td><td>'+esc(p.toFamily||'—')+'</td><td>'+esc(p.note||'—')+'</td><td class="num">'+money(p.amount,p.currency||e.currency||'EUR')+'</td></tr>'));
  $('sharedPaymentRows').innerHTML=paymentRows.join('')||'<tr><td colspan="6">No payments recorded for the selected date range.</td></tr>';
- document.querySelectorAll('[data-event]').forEach(b=>b.onclick=()=>openEvent(b.dataset.event));
- document.querySelectorAll('[data-invite-event]').forEach(b=>b.onclick=()=>{const event=state.events.find(x=>x.id===b.dataset.inviteEvent);if(event)openEventInvitation(event)});
+
  renderFamily();
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
