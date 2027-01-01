@@ -587,3 +587,6 @@ body[data-theme="sunrise"]{--hero-start:#874b27;--hero-end:#d17b45;--hero-ink:#f
 .receipt-scan-heading strong{font-size:16px}
 .receipt-privacy{font-size:11px;line-height:1.55}
 @media(max-width:760px){.receipt-scan-button{min-height:62px!important;font-size:14px!important}.receipt-scan-actions [data-receipt-status]{font-size:12px}}
+
+/* PR26 corrective pass: prevent stale receipt previews and readable progress overflow. */
+.receipt-preview[hidden]{display:none!important}.receipt-scan-actions [data-receipt-status]{overflow-wrap:anywhere}
