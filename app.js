@@ -110,7 +110,7 @@ function eventTotals(e){
  });
  const total=(e.expenses||[]).reduce((s,x)=>s+Number(x.amount||0),0);
  (e.payments||[]).forEach(p=>{const amount=Number(p.amount)||0;received[p.toFamily]=(received[p.toFamily]||0)+amount;sent[p.fromFamily]=(sent[p.fromFamily]||0)+amount});
- const net=Object.fromEntries(families.map(f=>[f,(paid[f]||0)+(received[f]||0)-(allocation[f]||0)-(sent[f]||0)]));
+ const net=Object.fromEntries(families.map(f=>[f,(paid[f]||0)-(allocation[f]||0)-(received[f]||0)+(sent[f]||0)]));
  return {paid,total,allocation,received,sent,net};
 }
 function pieSvgMarkup(entries,total,palette,label){
@@ -334,7 +334,7 @@ function openEvent(id){
   selectedEvent.families.map(f=>{const participant=participantRecords.find(p=>p.familyName===f);const adminName=participant&&participant.adminName||((f===selectedEvent.organiserFamily)?selectedEvent.organiserMember:'');const familyLabel=f+(adminName?' / '+adminName:'');return '<tr><td>'+esc(familyLabel)+'</td><td>'+money(t.paid[f]||0,currency)+'</td><td>'+money(t.allocation[f]||0,currency)+'</td><td>'+money(t.received[f]||0,currency)+'</td><td>'+money(t.sent[f]||0,currency)+'</td><td class="'+(t.net[f]>=0?'positive':'negative')+'">'+money(t.net[f]||0,currency)+'</td></tr>'}).join('')+
   '</tbody></table></div><h3>Recorded payments</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>From</th><th>To</th><th>Reference</th><th>Amount</th><th>Actions</th></tr></thead><tbody>'+
   (selectedEvent.payments.map(p=>'<tr><td>'+esc(p.date)+'</td><td>'+esc(p.fromFamily)+'</td><td>'+esc(p.toFamily)+'</td><td>'+esc(p.note||'—')+'</td><td>'+money(p.amount,p.currency||currency)+'</td><td class="row-actions"><button type="button" class="text-action" data-edit-event-payment="'+esc(p.id)+'">Edit</button><button type="button" class="text-action danger" data-delete-event-payment="'+esc(p.id)+'">Delete</button></td></tr>').join('')||'<tr><td colspan="6">No payments recorded yet.</td></tr>')+
-  '</tbody></table></div><p class="hint">Net balance = expenses paid + payments received − allocated costs − payments sent. Positive means the family should receive money; negative means it owes money.</p>';
+  '</tbody></table></div><p class="hint">Net balance = expenses paid − allocated costs − payments received + payments sent. Positive means the family should receive money; negative means it owes money.</p>';
  $('eventDetailDialog').showModal();
  const shareButton=$('shareEventFromDetail');if(shareButton)shareButton.onclick=()=>openEventInvitation(selectedEvent);
 }
@@ -467,7 +467,7 @@ $('exportReportExcel').onclick=()=>{
  const files=[];
  if(scope!=='shared')files.push({name:'xl/worksheets/sheet'+(files.length+1)+'.xml',content:worksheetXml([['PERSONAL EXPENSE STATEMENT'],['Generated',new Date().toLocaleString()],['Reporting period',from||'Beginning'] ,['To',to||'Current'],[],...personalCashFlowRows,[],...personalCategoryRows,[],['TRANSACTION DETAILS'],['Grouping',personalMode],...personalRows])});
  if(scope!=='personal'){
-  const balanceSheetRows=[[],['FAMILY BALANCE SHEET'],['Net position = expenses paid + payments received − expense share − payments sent'],['Event','Currency','Participating family','Expenses paid','Expense share','Payments sent','Payments received','Net position','Status']];
+  const balanceSheetRows=[[],['FAMILY BALANCE SHEET'],['Net position = expenses paid − expense share − payments received + payments sent'],['Event','Currency','Participating family','Expenses paid','Expense share','Payments sent','Payments received','Net position','Status']];
   events.forEach(e=>{
    const currencies=[...new Set([...(e.expenses||[]).map(x=>x.currency||e.currency||'EUR'),...(e.payments||[]).map(x=>x.currency||e.currency||'EUR')])];
    currencies.forEach(cur=>{
@@ -545,7 +545,7 @@ function createDemoSharedEvent(){
  });
  save();
  show('events');
- $('demoSharedEventStatus').textContent='Sample event created separately. Open Shared events → View event. The report should show both families and a '+money(70,currency)+' receivable for '+origin+'.';
+ $('demoSharedEventStatus').textContent='Sample event created separately. Open Shared events → View event. The report should show both families and a '+money(30,currency)+' receivable for '+origin+'.';
 }
 function removeDemoSharedEventData(){
  if(!new URLSearchParams(location.search).has('devtools'))return;
