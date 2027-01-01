@@ -158,7 +158,7 @@ function extract(data,options){
  // tender/change or metadata. Require a plausible text/price combination.
  const itemCandidates=[];
  rows.forEach(r=>{
-  if(r.text.length<4||r.text.length>110||ITEM_NEGATIVE.test(r.text)||DATE_RE.test(r.text))return;
+  DATE_RE.lastIndex=0;if(r.text.length<4||r.text.length>110||ITEM_NEGATIVE.test(r.text)||DATE_RE.test(r.text))return;
   const nums=moneyCandidates(r);if(!nums.length)return;
   const name=r.text.replace(MONEY_RE,' ').replace(/(?:€|eur|usd|gbp|chf|£|\$)\s*/ig,' ').replace(/^\s*\d+\s*(?:x|×)\s*/i,' ').replace(/\s+/g,' ').trim().replace(/[\s\-:]+$/,'');
   if(name.length<2||!/[A-Za-zÀ-ž]{2}/.test(name))return;
