@@ -119,7 +119,8 @@ function render(){
  $('personalCount').textContent=state.personal.length;
  $('homeEvents').textContent=state.events.length;
  $('homeBalance').textContent=money(state.events.reduce((s,e)=>s+Object.values(eventTotals(e).net).reduce((a,b)=>a+b,0),0));
- const groupMode=$('expenseGroupBy').value||state.preferences.expenseGroupBy||'date';
+ const requestedGroup=String($('expenseGroupBy').value||state.preferences.expenseGroupBy||'date').toLowerCase();
+ const groupMode=['date','month','category','person'].includes(requestedGroup)?requestedGroup:'date';
  $('expenseGroupBy').value=groupMode;
  state.preferences.expenseGroupBy=groupMode;
  const groupLabel=expense=>{
@@ -339,10 +340,21 @@ function setRateStatus(message){$('rateStatus').textContent=message}
 function showConverted(rate,source,updated){const from=$('rateFrom').value,to=$('rateTo').value,amount=Number($('convertAmount').value||0);$('convertedAmount').textContent=money(amount*rate,to);$('rateDetails').textContent=`1 ${from} = ${Number(rate).toFixed(6)} ${to} · ${source} · ${updated}`}
 async function refreshOnlineRate(){const from=$('rateFrom').value,to=$('rateTo').value;if(from===to){showConverted(1,'Identity rate','Not required');setRateStatus('Same currency selected.');return}setRateStatus('Connecting to exchange-rate service…');try{const url=`https://api.frankfurter.app/latest?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw new Error(`Rate service returned ${response.status}`);const data=await response.json();const rate=Number(data.rates?.[to]);if(!Number.isFinite(rate)||rate<=0)throw new Error('No valid rate returned');const saved={rate,from,to,source:'Online · Frankfurter',retrievedAt:new Date().toISOString(),referenceDate:data.date||new Date().toISOString().slice(0,10)};state.rateCache[currencyKey(from,to)]=saved;save();$('manualRate').value=rate;showConverted(rate,'Online rate',saved.referenceDate);setRateStatus(`Online rate retrieved. Reference date: ${saved.referenceDate}. The provider may publish rates on business days rather than continuously.`)}catch(err){const cached=state.rateCache[currencyKey(from,to)];if(cached){showConverted(cached.rate,'Cached — may be outdated',`${cached.referenceDate} (retrieved ${new Date(cached.retrievedAt).toLocaleString()})`);setRateStatus(`Could not refresh online. Using last saved rate. ${err.message}`)}else setRateStatus(`No online rate and no cached rate available. Enter a manual rate. ${err.message}`)}}
 $('defaultCurrency').value=state.preferences.defaultCurrency||'EUR';
+// Persist and apply appearance changes immediately. The selected theme is device-local.
 $('themeSelect').value=state.preferences.theme||'ocean';
-$('themeSelect').onchange=()=>{state.preferences.theme=$('themeSelect').value;save()};
-$('expenseGroupBy').value=state.preferences.expenseGroupBy||'date';
-$('expenseGroupBy').onchange=()=>{state.preferences.expenseGroupBy=$('expenseGroupBy').value;save()};
+$('themeSelect').addEventListener('change',()=>{
+ state.preferences.theme=$('themeSelect').value;
+ applyTheme();
+ save();
+});
+// Group headings are derived from the selected dimension, then the grouped
+// history is rebuilt immediately without changing or rewriting any expenses.
+$('expenseGroupBy').value=String(state.preferences.expenseGroupBy||'date').toLowerCase();
+$('expenseGroupBy').addEventListener('change',()=>{
+ const selected=String($('expenseGroupBy').value||'date').toLowerCase();
+ state.preferences.expenseGroupBy=['date','month','category','person'].includes(selected)?selected:'date';
+ save();
+});
 $('saveCurrencyPreference').onclick=()=>{state.preferences.defaultCurrency=$('defaultCurrency').value;save();setRateStatus(`Personal default currency saved: ${state.preferences.defaultCurrency}. Existing expenses are unchanged.`)};
 $('refreshRate').onclick=refreshOnlineRate;
 $('useManualRate').onclick=()=>{const from=$('rateFrom').value,to=$('rateTo').value,rate=Number($('manualRate').value);if(from===to){showConverted(1,'Identity rate','Not required');return}if(!Number.isFinite(rate)||rate<=0){setRateStatus('Enter a valid positive manual exchange rate.');return}const saved={rate,from,to,source:'Manual',retrievedAt:new Date().toISOString(),referenceDate:'User supplied'};state.rateCache[currencyKey(from,to)]=saved;save();showConverted(rate,'Manual rate',new Date(saved.retrievedAt).toLocaleString());setRateStatus('Manual rate saved on this device. It is not independently verified.')};
