@@ -7,7 +7,7 @@
  * but carry review:true so the UI can highlight them. Nothing is invented: with
  * no evidence a field stays empty.
  */
-const VERSION='4.0';
+const VERSION='4.1';
 const clean=s=>String(s==null?'':s).replace(/\s+/g,' ').trim();
 const clamp=n=>Math.max(0,Math.min(.99,n));
 
@@ -23,9 +23,9 @@ function makeRows(data){
    if(!row){row={words:[],cy:w.box.cy};rows.push(row)}
    row.words.push(w);row.cy=row.words.reduce((s,x)=>s+x.box.cy,0)/row.words.length;
   });
-  return rows.sort((a,b)=>a.cy-b.cy).map(r=>({text:clean(r.words.sort((a,b)=>a.box.x0-b.box.x0).map(w=>w.text).join(' ')),y:r.cy}));
+  return rows.sort((a,b)=>a.cy-b.cy).map(r=>({text:clean(r.words.sort((a,b)=>a.box.x0-b.box.x0).map(w=>w.text).join(' ')),y:r.cy,h:Math.max(...r.words.map(w=>w.box.h))}));
  }
- const lines=(Array.isArray(data&&data.lines)?data.lines:[]).map((l,i)=>{const b=boxOf(l);return {text:clean(l.text),y:b?b.cy:i}}).filter(l=>l.text);
+ const lines=(Array.isArray(data&&data.lines)?data.lines:[]).map((l,i)=>{const b=boxOf(l);return {text:clean(l.text),y:b?b.cy:i,h:b?b.h:0}}).filter(l=>l.text);
  if(lines.length)return lines.sort((a,b)=>a.y-b.y);
  return String(data&&data.text||'').split(/\r?\n/).map(clean).filter(Boolean).map((text,i)=>({text,y:i}));
 }
@@ -88,7 +88,10 @@ function repair(text){
   .replace(/(?<![\p{L}])(?=[\dOoIl|]*\d)[\dOoIl|]+[.,][\dOo]{2}(?![\p{L}\d])/gu,t=>t.replace(/[Oo]/g,'0').replace(/[Il|]/g,'1'));
 }
 const MONEY_RE=/(?<![\d.,])(?:\d{1,3}(?:[.,'’]\d{3})+(?:[.,]\d{1,3})?|\d{1,3}(?:[ \u00a0]\d{3})+(?:[.,]\d{2}|(?=\s?(?:Ft|kr|Kč)\b))|\d+(?:[.,]\d{1,3})?)(?![\d]|[.,]\d)/g;
+const HOURS=/(öffnungszeiten|oeffnungszeiten|opening (hours|times)|geöffnet|\bopen\b.*\d|\b(mo|di|mi|do|fr|sa|so|mon|tue|wed|thu|fri|sat|sun)\b\.?\s?(-|–|bis|to)\s?(mo|di|mi|do|fr|sa|so|mon|tue|wed|thu|fri|sat|sun)\b|\d{1,2}([:.]\d{2})?\s?(-|–|bis|to)\s?\d{1,2}([:.]\d{2})?\s?(uhr|h\b|am\b|pm\b))/i;
+const RATE=/\b(fx|exchange rate|wechselkurs|umrechnungskurs|kurs|rate:)|\b1\s?[A-Z]{3}\s?=/i;
 function amountsIn(text){
+ if(HOURS.test(text)||RATE.test(text))return [];
  const s=repair(text).replace(DATE_NUMERIC,' ').replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g,' ');
  const hasCurrency=currenciesIn(s).length>0||AMBIGUOUS.some(a=>a[0].test(s));
  const out=[];let m;MONEY_RE.lastIndex=0;
@@ -99,7 +102,7 @@ function amountsIn(text){
   const touching=/(€|£|\$|¥|₹|\b[A-Z]{3}|Ft|kr|Rs\.?)\s?$/.test(before)||/^\s?(€|£|\$|¥|₹|[A-Z]{3}\b|Ft\b|kr\b|,-)/.test(after);
   if(!decimals&&!(hasCurrency&&touching))continue;
   const value=parseMoney(m[0]);
-  if(value!==null)out.push({value,index:m.index,negative:/-\s?$/.test(before)||/^\s?-/.test(after)});
+  if(value!==null)out.push({value,decimals,words:/\p{L}{4,}/u.test(after),index:m.index,negative:/-\s?$/.test(before)||/^\s?-/.test(after)});
  }
  return out;
 }
@@ -179,7 +182,8 @@ function tierOf(text){
 }
 const onlyAmount=t=>!/\p{L}{2,}/u.test(repair(t).replace(/(?<![A-Za-z])[A-Z]{3}(?![A-Za-z])|Ft|kr|zł|Kč/g,''));
 function detectTotal(rows,hasCurrency){
- const info=rows.map(r=>({text:r.text,tier:tierOf(r.text),nums:amountsIn(r.text).filter(n=>!n.negative)}));
+ const printsDecimals=rows.some(r=>amountsIn(r.text).some(n=>n.decimals));
+ const info=rows.map(r=>({text:r.text,tier:tierOf(r.text),nums:amountsIn(r.text).filter(n=>!n.negative&&(n.decimals||!printsDecimals||!n.words))}));
  const hits=[];
  info.forEach((r,i)=>{
   if(r.tier<1)return;
@@ -213,25 +217,71 @@ function detectTotal(rows,hasCurrency){
  return {field:emptyField(),index:-1};
 }
 
+/* ---------- two-currency card payments ---------- */
+const MARK='(?:\\[\\s?[xX✓✔]\\s?\\]|\\([xX✓✔]\\)|[☒☑✓✔])';
+/* Terminals offering "pay in your own currency" print the amount twice and tick the one charged. */
+function detectConversion(rows,preferred){
+ const text=rows.map(r=>r.text).join('\n');
+ const offered=/\b(fx rate|exchange rate|currency conversion|conversion rate|wechselkurs|umrechnungskurs|dcc)\b|\b1\s?[A-Z]{3}\s?=/i.test(text)||new RegExp(MARK).test(text);
+ if(!offered)return null;
+ const pairs={};
+ rows.forEach((r,index)=>{
+  if(RATE.test(r.text))return;
+  const re=/(?<![A-Za-z])([A-Z]{3})\s?(\d[\d.,' ]*[.,]\d{2})(?!\d)|(?<![\d.,])(\d[\d.,']*[.,]\d{2})\s?([A-Z]{3})(?![A-Za-z])/g;let m;
+  while((m=re.exec(r.text))){
+   const code=m[1]||m[4],value=parseMoney(m[2]||m[3]);
+   if(ISO.has(code)&&value!==null&&!pairs[code])pairs[code]={value,index,evidence:r.text};
+  }
+ });
+ const codes=Object.keys(pairs);
+ if(codes.length!==2)return null;
+ const ticked=codes.filter(c=>new RegExp('(?<![A-Za-z])'+c+'(?![A-Za-z])(?:\\s?(?:AMOUNT|BETRAG))?\\s?'+MARK,'i').test(text));
+ const code=ticked.length===1?ticked[0]:codes.includes(preferred)?preferred:codes[0],other=codes.find(c=>c!==code),doubt=ticked.length!==1;
+ return {
+  index:Math.min(pairs[code].index,pairs[other].index),
+  amount:field(pairs[code].value,doubt?.6:.99,pairs[code].evidence,doubt,[candidate(pairs[other].value,.4,other+' '+pairs[other].value+' (other currency)')]),
+  currency:field(code,doubt?.6:.99,doubt?'two currencies printed':'ticked on receipt',doubt,[candidate(other,.4,'other currency on slip')])
+ };
+}
+
 /* ---------- merchant ---------- */
-const NOT_MERCHANT=/\b(invoice|rechnung|receipt|kassenbon|kassabon|beleg|bonnr|belegnr|uid|atu\d+|vat|mwst|ust|tel|telefon|phone|fax|datum|date|summe|gesamt|total|betrag|zahlung|karte|card|cash|bar|change|rückgeld|steuer|tax|subtotal|zwischen|str\.|filiale|kasse|kassierer|bediener|danke|thank|welcome|willkommen|copy|kopie)\b|(straße|strasse|gasse|platz|weg)\b|\b(street|road|avenue)\b/i;
-function detectMerchant(rows){
- const limit=Math.max(4,Math.ceil(rows.length*.35));
- const found=rows.slice(0,limit).map(r=>r.text).filter(t=>{
-  if(t.length<2||t.length>60||!/\p{L}{2}/u.test(t))return false;
-  if(NOT_MERCHANT.test(t)||/@|https?:|www\./i.test(t))return false;
-  if(/\d{4,}/.test(t)||amountsIn(t).length)return false;
-  return (t.match(/\p{L}/gu).length/t.replace(/\s/g,'').length)>.5;
+const NOT_MERCHANT=/\b(invoice|rechnung|receipt|kassenbon|kassabon|beleg|bonnr|belegnr|uid|atu\d+|vat|mwst|ust|tel|telefon|phone|fax|datum|date|time|uhrzeit|summe|gesamt|total|betrag|amount|zahlung|karte|card|cash|bar|change|rückgeld|steuer|tax|subtotal|zwischen|str\.|filiale|kasse|kassierer|bediener|danke|thank|welcome|willkommen|copy|kopie|duplicate|duplikat|transaction|approved|sale|verified|signature|currency|powered by|version|terminal|plot|near|opposite|adjacent)\b|(straße|strasse|gasse|platz|weg)\b|\b(street|road|avenue)\b/i;
+const BUSINESS=/\b(hotel|inn|suites|resort|hostel|marriott|restaurant|ristorante|pizzeria|cafe|café|bistro|gasthof|gasthaus|bar & grill|markt|market|supermarket|mart|store|shop|apotheke|pharmacy|bäckerei|bakery|tankstelle|station|gmbh|ag|kg|ltd|llc|inc|pvt|e\.u\.|& co)(?![\p{L}])/iu;
+const BRANDS=/\b(billa|spar|interspar|eurospar|hofer|lidl|aldi|penny|rewe|edeka|unimarkt|mpreis|dm|bipa|müller|obi|hornbach|ikea|mediamarkt|saturn|tesco|sainsbury|asda|walmart|costco|target|carrefour|mcdonald'?s|burger king|starbucks|subway|kfc|shell|omv|bp|eni|jet|marriott|hilton|ibis|accor|hyatt|decathlon|zara|h&m)(?![\p{L}])/iu;
+const squash=t=>String(t).toLowerCase().replace(/0/g,'o').replace(/[^\p{L}\p{N}]/gu,'');
+const tidyName=t=>t.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}.)]+$/gu,'').replace(/\s*[-–|]\s*(front( office| desk)?|reception|rezeption)\b.*$/i,'');
+/* Every line competes. Position, print size, business words, the web address and shops you saved before all count. */
+function detectMerchant(rows,known){
+ const heights=rows.map(r=>r.h||0).filter(Boolean).sort((a,b)=>a-b),median=heights[Math.floor(heights.length/2)]||0;
+ const all=rows.map(r=>r.text).join(' ');
+ const domains=(all.match(/(?:www\.|@)([\p{L}\p{N}-]{3,})\./giu)||[]).map(d=>squash(d.replace(/^www\.|^@/i,'')));
+ const saved=(known||[]).map(name=>({name,key:squash(name)})).filter(k=>k.key.length>=3);
+ const head=Math.max(6,Math.ceil(rows.length*.4));
+ const found=[];
+ rows.forEach((r,i)=>{
+  const t=r.text,key=squash(t);
+  const mine=saved.find(k=>key===k.key||(k.key.length>=5&&key.includes(k.key)));
+  if(mine){found.push({name:mine.name,score:20-i*.01,evidence:t});return}
+  if(t.length<2||t.length>60||!/\p{L}{2}/u.test(t)||HOURS.test(t)||/\d{4,}|\d{1,2}:\d{2}|@|https?:|www\./i.test(t)||amountsIn(t).length)return;
+  const brand=BRANDS.test(t),business=BUSINESS.test(t),web=domains.some(d=>key.includes(d)||(key.length>=4&&d.includes(key)));
+  if(i>=head&&!web&&!brand)return;
+  if(NOT_MERCHANT.test(t)&&!brand)return;
+  if(t.match(/\p{L}/gu).length/t.replace(/\s/g,'').length<=.5)return;
+  let score=Math.max(0,3-i*.35)+(brand?5:0)+(business?3:0)+(web?4:0)+(t===t.toUpperCase()?1:0);
+  if(median&&r.h)score+=Math.max(0,Math.min(3,(r.h/median-1)*6));
+  if(/[!?]$/.test(t))score-=2;
+  found.push({name:tidyName(t),score,evidence:t});
  });
  if(!found.length)return emptyField();
- const name=found[0].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}.)]+$/gu,'');
- return field(name,.85,found[0],false,found.slice(1,3).map(t=>candidate(t,.4,t)));
+ found.sort((a,b)=>b.score-a.score);
+ const best=found[0],doubt=best.score<5&&found.length>1&&best.score-found[1].score<.5;
+ return field(best.name,doubt?.6:best.score>=5?.95:.85,best.evidence,doubt,found.slice(1,3).map(f=>candidate(f.name,.4,f.evidence)));
 }
 
 /* ---------- items and categories ---------- */
 const CATEGORY_WORDS={
  Transport:'fuel diesel petrol gasoline unleaded benzin kraftstoff super95 eurosuper parking parkgebühr parkschein taxi uber bus train bahn öbb ticket fahrkarte vignette maut toll shell omv bp jet tankstelle autowäsche',
- Travel:'hotel hostel booking accommodation unterkunft nächtigung übernachtung flight flug airline airport reise zimmer room',
+ Travel:'marriott fairfield hilton hyatt ibis inn resort suites hotel hostel booking accommodation unterkunft nächtigung übernachtung flight flug airline airport reise zimmer room',
  Restaurants:'restaurant cafe café coffee kaffee cappuccino espresso latte pizza burger menu menü gasthaus gasthof gaststätte imbiss kebab sushi schnitzel pommes bier beer cola mcdonald starbucks bistro pub',
  Utilities:'strom electricity electric gasrechnung water wasserrechnung internet telekom mobilfunk heizung broadband magenta drei',
  Housing:'miete rent mortgage wohnung hausverwaltung möbel furniture ikea obi hornbach bauhaus baumarkt',
@@ -248,14 +298,14 @@ function categoryOf(text){
  });
  return best;
 }
-const NOT_ITEM=/\b(sub\s?-?total|zwischensumme|netto|brutto|mwst|ust|vat|tax|steuer|summe|gesamt\w*|total|amount due|balance|zahlbetrag|zu zahlen|rückgeld|rueckgeld|change|visa|mastercard|maestro|bankomat|kartenzahlung|receipt|rechnung|beleg|datum|date|thank you|danke|discount|rabatt|savings|rounding|rundung|tip|trinkgeld)\b/i;
+const NOT_ITEM=/\b(sale|approved|currency|exchange|fx|card|merchant|mid|tid|batch|txn|rrn|aid|tvr|tsi|appr|app label|sub\s?-?total|zwischensumme|netto|brutto|mwst|ust|vat|tax|steuer|summe|gesamt\w*|total|amount due|balance|zahlbetrag|zu zahlen|rückgeld|rueckgeld|change|visa|mastercard|maestro|bankomat|kartenzahlung|receipt|rechnung|beleg|datum|date|thank you|danke|discount|rabatt|savings|rounding|rundung|tip|trinkgeld)\b/i;
 function detectItems(rows,totalIndex){
  const items=[],end=totalIndex>=0?totalIndex:rows.length;
  let pending='';
  rows.slice(0,end).forEach(r=>{
   const text=repair(r.text);
   DATE_NUMERIC.lastIndex=0;
-  if(NOT_ITEM.test(labelText(text))||CASH.test(text)||PAID.test(text)||DATE_NUMERIC.test(text)){DATE_NUMERIC.lastIndex=0;pending='';return}
+  if(HOURS.test(text)||RATE.test(text)||NOT_ITEM.test(labelText(text))||CASH.test(text)||PAID.test(text)||DATE_NUMERIC.test(text)){DATE_NUMERIC.lastIndex=0;pending='';return}
   const nums=amountsIn(text);
   if(!nums.length){pending=/\p{L}{3}/u.test(text)?text:'';return}
   const price=nums[nums.length-1];
@@ -279,10 +329,11 @@ function extract(data,options){
  options=options||{};
  const rows=makeRows(data);
  const hasCurrency=rows.some(r=>currenciesIn(r.text).length||AMBIGUOUS.some(a=>a[0].test(r.text)));
- const total=detectTotal(rows,hasCurrency),amount=total.field;
- const currency=detectCurrency(rows,total.index,options.preferredCurrency);
+ const conversion=detectConversion(rows,options.preferredCurrency);
+ const total=conversion?{field:conversion.amount,index:conversion.index}:detectTotal(rows,hasCurrency),amount=total.field;
+ const currency=conversion?conversion.currency:detectCurrency(rows,total.index,options.preferredCurrency);
  const date=detectDate(rows,options.dateOrder||(currency.value==='USD'?'MDY':'DMY'));
- const merchant=detectMerchant(rows);
+ const merchant=detectMerchant(rows,options.knownMerchants);
  const lineItems=detectItems(rows,total.index);
  const items=[...new Set(lineItems.map(i=>i.name))];
  const sum=Math.round(lineItems.reduce((s,i)=>s+i.price,0)*100)/100;
