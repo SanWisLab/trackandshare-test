@@ -165,12 +165,14 @@ function extract(data,options){
  // DESCRIPTION: item names are the text portions of priced rows. Preserve the
  // printed wording and order; filter tax, total, payment and receipt metadata.
  const items=[];
+ const receiptHasCurrency=rows.some(x=>/€|eur|usd|gbp|chf|£|\\$|₹|pln|czk|sek|nok|dkk|huf|cad|aud/i.test(x.text));
  rows.forEach(r=>{
   DATE_RE.lastIndex=0;
   if(r.text.length<3||r.text.length>120||ITEM_NEGATIVE.test(r.text)||DATE_RE.test(r.text))return;
   const nums=moneyCandidates(r);
   const hasCurrency=/€|eur|usd|gbp|chf|£|\$|₹|pln|czk|sek|nok|dkk|huf|cad|aud/i.test(r.text);
-  if(!nums.length||!hasCurrency)return;
+  // Item rows often omit the currency symbol; the receipt-level currency on the payable total is sufficient context.
+  if(!nums.length||(!hasCurrency&&!receiptHasCurrency))return;
   let name=r.text.replace(MONEY_RE,' ').replace(/(?:€|eur|usd|gbp|chf|£|\$)\s*/ig,' ').replace(/^\s*\d+\s*(?:x|×)\s*/i,' ').replace(/\s+/g,' ').trim().replace(/[\s\-:]+$/,'');
   if(name.length<2||!/\p{L}{2}/u.test(name))return;
   if(!items.some(x=>x.toLocaleLowerCase()===name.toLocaleLowerCase()))items.push(name);
