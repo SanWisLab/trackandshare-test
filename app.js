@@ -110,8 +110,23 @@ function getReceiptWorker(T,form,runId){
  }).catch(error=>{receiptWorkerPromise=null;throw error});
  return receiptWorkerPromise;
 }
+/* Fill a field from a scan unless the user typed in it, and highlight doubtful values. */
+function applyReceiptField(form,name,field,format){
+ const control=form.elements[name];if(!control||control.dataset.userEdited||!field||!field.value)return;
+ const editing=form===$('expenseForm')?editingPersonalId:editingEventExpenseId;
+ if(editing&&String(control.value||'').trim()&&!control.dataset.scanned)return;
+ const value=format?format(field.value):field.value;
+ if(name==='currency'&&![...control.options].some(o=>o.value===value))control.add(new Option(value,value));
+ control.value=value;control.dataset.scanned='1';control.classList.toggle('receipt-check',!!field.review);
+}
+function resetReceiptMarks(form){['date','amount','currency','merchant','description'].forEach(name=>{const c=form.elements[name];if(!c)return;delete c.dataset.scanned;delete c.dataset.userEdited;c.classList.remove('receipt-check')})}
+function addAllCurrencies(form){
+ const select=form.elements.currency;if(!select||typeof Intl.supportedValuesOf!=='function')return;
+ const have=new Set([...select.options].map(o=>o.value));
+ Intl.supportedValuesOf('currency').filter(c=>!have.has(c)).forEach(c=>select.add(new Option(c,c)));
+}
 function clearReceiptScanner(form){
-  if(!form)return;if(receiptActiveForm===form)receiptActiveForm=null;form.dataset.receiptScanRun=String((Number(form.dataset.receiptScanRun)||0)+1);
+  if(!form)return;resetReceiptMarks(form);if(receiptActiveForm===form)receiptActiveForm=null;form.dataset.receiptScanRun=String((Number(form.dataset.receiptScanRun)||0)+1);
   const fileInput=form.querySelector('[data-receipt-file]'),preview=form.querySelector('[data-receipt-preview]'),scan=form.querySelector('[data-receipt-scan]'),review=form.querySelector('[data-receipt-review]');
   if(fileInput)fileInput.value='';
   if(preview){if(preview.dataset.objectUrl)URL.revokeObjectURL(preview.dataset.objectUrl);delete preview.dataset.objectUrl;preview.removeAttribute('src');preview.hidden=true}
@@ -121,7 +136,7 @@ function clearReceiptScanner(form){
  }
  function renderReceiptReview(form,parsed){
   const host=form.querySelector('[data-receipt-review]');if(!host)return;host.replaceChildren();
-  const labels={date:'Date',amount:'Total amount',merchant:'Shop / merchant',description:'Items / description'},rows=[];
+  const labels={date:'Date',amount:'Total amount',currency:'Currency',merchant:'Shop / merchant',description:'Items / description'},rows=[];
   Object.keys(labels).forEach(key=>{const f=parsed[key];if(!f||!f.candidates)return;f.candidates.forEach(candidate=>{const value=key==='amount'?Number(candidate.value).toFixed(2):String(candidate.value),row=document.createElement('div');row.className='receipt-candidate';const detail=document.createElement('span');detail.textContent=labels[key]+': '+value+' · '+Math.round(candidate.confidence*100)+'% match score';const evidence=document.createElement('small');evidence.textContent='Read from: '+candidate.evidence;const use=document.createElement('button');use.type='button';use.className='secondary';use.textContent='Use';use.dataset.receiptField=key;use.dataset.receiptValue=value;row.append(detail,evidence,use);rows.push(row)})});
   if(!rows.length)return;const heading=document.createElement('strong');heading.textContent='Review other detected candidates';host.append(heading,...rows);
   host.querySelectorAll('[data-receipt-field]').forEach(button=>button.addEventListener('click',()=>{const control=form.elements[button.dataset.receiptField];if(control)control.value=button.dataset.receiptValue}));
@@ -130,6 +145,8 @@ function clearReceiptScanner(form){
  const form=$(formId);if(!form)return;
  const fileInput=form.querySelector('[data-receipt-file]'),preview=form.querySelector('[data-receipt-preview]'),scan=form.querySelector('[data-receipt-scan]');
  if(!fileInput||!scan)return;
+ addAllCurrencies(form);
+ form.addEventListener('input',e=>{if(e.target.name){e.target.dataset.userEdited='1';e.target.classList.remove('receipt-check')}});
  scan.disabled=true;scan.textContent='① Choose a receipt image first';
  fileInput.addEventListener('change',()=>{
   const file=fileInput.files&&fileInput.files[0];
@@ -147,18 +164,27 @@ function clearReceiptScanner(form){
   const started=Date.now(),slowNotice=setTimeout(()=>{if(scan.disabled)receiptOcrStatus(form,'Still preparing the reader. The first scan downloads OCR and language files; keep this page open. If this message does not change, check your internet connection and reload.')},25000);
   try{
    const T=await loadReceiptOcr(form),worker=await getReceiptWorker(T,form,runId);
+   receiptOcrStatus(form,'Step 3 of 3 · Cleaning up the photo…');
+   const photo=await window.ReceiptImage.prepare(file);
+   const options={preferredCurrency:state.preferences.defaultCurrency||'EUR'};
    receiptOcrStatus(form,'Step 3 of 3 · Reading the receipt image…');
-   const result=await worker.recognize(file);
+   const result=await worker.recognize(photo.canvas);
     if(form.dataset.receiptScanRun!==runId)return;
-    const parsed=window.ReceiptScanner.extract(result.data||{});
-    const applyIfEmpty=(name,field,format)=>{const control=form.elements[name];if(control&&field.value&&!String(control.value||'').trim())control.value=format?format(field.value):field.value};
-    applyIfEmpty('merchant',parsed.merchant);applyIfEmpty('description',parsed.description);applyIfEmpty('amount',parsed.amount,v=>Number(v).toFixed(2));applyIfEmpty('date',parsed.date);
+    let parsed=window.ReceiptScanner.extract(result.data||{},options);
+    if(['date','amount','merchant'].some(k=>!parsed[k].value||parsed[k].review)){
+     receiptOcrStatus(form,'Step 3 of 3 · Some details are unclear, reading a second time…');
+     const second=await worker.recognize(window.ReceiptImage.toCanvas(window.ReceiptImage.binarize(photo.image)));
+     if(form.dataset.receiptScanRun!==runId)return;
+     parsed=window.ReceiptScanner.merge(parsed,window.ReceiptScanner.extract(second.data||{},options));
+    }
+    applyReceiptField(form,'merchant',parsed.merchant);applyReceiptField(form,'description',parsed.description);applyReceiptField(form,'amount',parsed.amount,v=>Number(v).toFixed(2));applyReceiptField(form,'date',parsed.date);applyReceiptField(form,'currency',parsed.currency);
     const categorySelect=form.querySelector('select[name="category"]'),customInput=form.elements.categoryCustom;
     if(categorySelect&&parsed.category&&[...categorySelect.options].some(o=>o.value===parsed.category)){categorySelect.value=parsed.category;if(customInput)customInput.value=''}
     else if(customInput&&parsed.category!=='Other'&&!customInput.value)customInput.value=parsed.category;
     renderReceiptReview(form,parsed);
-    const found=['date','amount','merchant','description'].filter(k=>parsed[k]&&parsed[k].value),missing=['date','amount','merchant','description'].filter(k=>!parsed[k]||!parsed[k].value);
-    receiptOcrStatus(form,(found.length?'Scan complete in '+Math.max(1,Math.round((Date.now()-started)/1000))+'s. Confident suggestions: '+found.join(', ')+'. ':'Scan complete. No field met the confidence threshold. ')+(missing.length?'Please review and enter/check: '+missing.join(', ')+'. ':'')+(parsed.layoutAvailable?' Layout-aware extraction was used.':' Layout data was unavailable, so uncertain values were not auto-filled.')+' Nothing is saved until you submit the form.');
+    const keys=['date','amount','currency','merchant','description'],labels={date:'date',amount:'total',currency:'currency',merchant:'shop',description:'items'};
+    const found=keys.filter(k=>parsed[k].value),check=found.filter(k=>parsed[k].review),missing=keys.filter(k=>!parsed[k].value),names=list=>list.map(k=>labels[k]).join(', ');
+    receiptOcrStatus(form,found.length<2?'The photo is hard to read. Retake it flat, in good light, filling the frame, or type the details in. (Scanner v'+window.ReceiptScanner.VERSION+')':'Scan complete in '+Math.max(1,Math.round((Date.now()-started)/1000))+'s with scanner v'+window.ReceiptScanner.VERSION+'. Filled: '+names(found)+'. '+(check.length?'Please check the highlighted: '+names(check)+'. ':'')+(missing.length?'Not found: '+names(missing)+'. ':'')+'Nothing is saved until you submit the form.');
   }catch(error){if(form.dataset.receiptScanRun!==runId)return;receiptWorkerPromise=null;receiptOcrStatus(form,'Receipt scan could not start: '+(error&&error.message?error.message:'Unknown OCR error')+'. Check your internet connection, reload the page and try again. You can also enter the details manually.')}
   finally{clearTimeout(slowNotice);if(receiptActiveForm===form&&form.dataset.receiptScanRun===runId)receiptActiveForm=null;if(form.dataset.receiptScanRun===runId){scan.disabled=false;scan.classList.remove('is-scanning');scan.textContent='↻ SCAN ANOTHER / RETRY'}}
  });
