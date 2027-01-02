@@ -123,3 +123,72 @@ test('allows brand names containing digits, such as 7-Eleven', () => {
   assert.equal(result.merchant.value, '7-ELEVEN');
   assert.equal(result.amount.value, 4.5);
 });
+
+const plain = text => extract({ text: text.trim() });
+
+test('keeps item prices and cash lines out of the total (German)', () => {
+  const r = plain(`
+BILLA AG
+Hauptplatz 5
+9560 Feldkirchen
+Milch 3,5% 1L 1,49 A
+Bauernbrot 3,29 A
+Bananen 0,842 kg x 1,99 1,68 A
+SUMME EUR 6,46
+BAR 10,00
+Rueckgeld 3,54
+MwSt 10% 0,59
+02.01.2027 14:32`);
+  assert.equal(r.amount.value, 6.46);
+  assert.equal(r.currency.value, 'EUR');
+  assert.equal(r.date.value, '2027-01-02');
+  assert.equal(r.merchant.value, 'BILLA AG');
+  assert.deepEqual(r.items, ['Milch 3,5% 1L', 'Bauernbrot', 'Bananen']);
+  assert.equal(r.category, 'Groceries');
+  assert.equal(r.itemsMatchTotal, true);
+});
+
+test('English receipts: month names, pounds and dollars', () => {
+  const uk = plain('TESCO\n2 January 2027\nBread £1.10\nEggs £2.40\nTOTAL £3.50');
+  assert.equal(uk.date.value, '2027-01-02');
+  assert.equal(uk.currency.value, 'GBP');
+  assert.equal(uk.amount.value, 3.5);
+  const us = plain("JOE'S DINER\n03/04/2027\nBurger $9.00\nCoffee $3.00\nTax $0.96\nTotal $12.96");
+  assert.equal(us.currency.value, 'USD');
+  assert.equal(us.date.value, '2027-03-04');
+  assert.equal(us.date.review, true);
+  assert.equal(us.amount.value, 12.96);
+  assert.equal(us.category, 'Restaurants');
+});
+
+test('other currencies, with and without decimals', () => {
+  for (const [line, code, value] of [
+    ['TOTAL CHF 12.50', 'CHF', 12.5], ['Total ₹1,249.00', 'INR', 1249],
+    ['TOTAL 4 590 Ft', 'HUF', 4590], ['SUMME 45,90 zł', 'PLN', 45.9],
+    ['TOTAL AED 75.25', 'AED', 75.25], ['Total ¥1200', 'JPY', 1200]
+  ]) {
+    const r = plain('CITY SHOP\n' + line);
+    assert.equal(r.currency.value, code, line);
+    assert.equal(r.amount.value, value, line);
+  }
+});
+
+test('ambiguous symbols follow the preferred currency and ask for review', () => {
+  const r = extract({ text: 'SHOP\nTotal $5.00' }, { preferredCurrency: 'CAD' });
+  assert.equal(r.currency.value, 'CAD');
+  assert.equal(r.currency.review, true);
+});
+
+test('tolerates typical OCR damage', () => {
+  const r = plain('MARKT\nSUMNE EUR 1O, 5O');
+  assert.equal(r.amount.value, 10.5);
+});
+
+test('words such as ALL and TOP are not currencies', () => {
+  assert.equal(plain('TOP SHOP\nALL ITEMS\nTOTAL 5,00').currency.value, '');
+});
+
+test('German month names', () => {
+  assert.equal(plain('SHOP\n3. März 2027').date.value, '2027-03-03');
+  assert.equal(plain('SHOP\n2. Jänner 2027').date.value, '2027-01-02');
+});
