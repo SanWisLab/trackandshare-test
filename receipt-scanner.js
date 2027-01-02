@@ -7,7 +7,7 @@
  * but carry review:true so the UI can highlight them. Nothing is invented: with
  * no evidence a field stays empty.
  */
-const VERSION='3.0';
+const VERSION='4.0';
 const clean=s=>String(s==null?'':s).replace(/\s+/g,' ').trim();
 const clamp=n=>Math.max(0,Math.min(.99,n));
 
@@ -311,7 +311,8 @@ function merge(a,b){
  return out;
 }
 
-const api={extract,merge,parseMoney,parseDateToken,categoryOf,VERSION};
+const toText=data=>makeRows(data).map(r=>r.text).join('\n');
+const api={extract,toText,merge,parseMoney,parseDateToken,categoryOf,VERSION};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.ReceiptScanner=api;
 })(typeof window!=='undefined'?window:globalThis);

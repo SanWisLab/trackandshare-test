@@ -93,6 +93,8 @@ function binarize(img){
  for(let i=0;i<out.length;i++)out[i]=img.data[i]>t?255:0;
  return {data:out,width:img.width,height:img.height};
 }
+/* The photo as taken, only levelled: a second opinion in case clean-up hurt. */
+function level(img){const angle=skewAngle(stretch(flatten(img)));return angle?rotate(img,angle):img}
 function clean(img){
  let out=stretch(flatten(crop(img)));
  const angle=skewAngle(out);
@@ -108,8 +110,8 @@ async function prepare(file){
  canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
  const ctx=canvas.getContext('2d',{willReadFrequently:true});
  ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
- const image=clean(toGray(ctx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height));
- return {canvas:toCanvas(image),image};
+ const gray=toGray(ctx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height),image=clean(gray);
+ return {canvas:toCanvas(image),image,original:toCanvas(level(gray))};
 }
 function toCanvas(img){
  const canvas=document.createElement('canvas');canvas.width=img.width;canvas.height=img.height;
@@ -119,7 +121,7 @@ function toCanvas(img){
  return canvas;
 }
 
-const api={toGray,clean,binarize,skewAngle,rotate,crop,prepare,toCanvas};
+const api={toGray,clean,level,binarize,skewAngle,rotate,crop,prepare,toCanvas};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.ReceiptImage=api;
 })(typeof window!=='undefined'?window:globalThis);

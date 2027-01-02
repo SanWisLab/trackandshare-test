@@ -26,6 +26,9 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
+      - name: Fetch on-device OCR engine and models
+        run: bash scripts/fetch-ocr-assets.sh
+
       - name: Upload website files
         uses: actions/upload-pages-artifact@v3
         with:
