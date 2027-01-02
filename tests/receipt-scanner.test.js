@@ -192,3 +192,61 @@ test('German month names', () => {
   assert.equal(plain('SHOP\n3. März 2027').date.value, '2027-03-03');
   assert.equal(plain('SHOP\n2. Jänner 2027').date.value, '2027-01-02');
 });
+
+/* Invented data in the layout of a hotel card slip that offers two currencies. */
+const slip = mark => plain(`
+GRAND PALM INN - Front
+Office 1
+12 SAMPLE ROAD 100001
+DUPLICATE
+DATE: 05-03-2026 TIME: 10:11:12
+Transaction Approved
+Sale
+FX RATE:
+1 INR = 0.0100000 EUR
+SELECT [X] TRANSACTION
+CURRENCY :
+11 INR AMOUNT EUR AMOUNT ${mark}
+INR 50000.00 EUR 500.00
+INR 50000.00 EUR 500.00
+This currency conversion service
+MERCHANT COPY`);
+
+test('two-currency card slip uses the ticked currency', () => {
+  const r = slip('[X]');
+  assert.equal(r.amount.value, 500);
+  assert.equal(r.currency.value, 'EUR');
+  assert.equal(r.amount.review, false);
+  assert.equal(r.amount.candidates[0].value, 50000);
+  assert.equal(r.merchant.value, 'GRAND PALM INN');
+  assert.equal(r.category, 'Travel');
+  assert.deepEqual(r.items, []);
+});
+
+test('two currencies without a readable tick are flagged for checking', () => {
+  assert.equal(slip('').amount.review, true);
+});
+
+test('finds the shop below opening hours and a greeting', () => {
+  const r = plain(`
+Öffnungszeiten:
+Mo - Fr 08.00 - 18.00 Uhr
+Welcome!
+Bäckerei Sonnenschein GmbH
+Semmel 0,80
+Kaffee 2,90
+SUMME EUR 3,70`);
+  assert.equal(r.merchant.value, 'Bäckerei Sonnenschein GmbH');
+  assert.equal(r.amount.value, 3.7);
+  assert.deepEqual(r.items, ['Semmel', 'Kaffee']);
+});
+
+test('recognises a shop you saved before, wherever it is printed', () => {
+  const r = extract({ text: 'Happy days\nsince 1990\nBlue Door\nTea 2.00\nTotal 2.00 EUR' }, { knownMerchants: ['Blue Door'] });
+  assert.equal(r.merchant.value, 'Blue Door');
+});
+
+test('uses the web address to pick the shop name', () => {
+  const r = plain('Fresh every day\nKORNHAUS\nApple 1,00\nTotal 1,00 EUR\nwww.kornhaus.at');
+  assert.equal(r.merchant.value, 'KORNHAUS');
+});

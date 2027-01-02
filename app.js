@@ -200,7 +200,7 @@ function clearReceiptScanner(form){
   try{
    receiptOcrStatus(form,'Cleaning up the photo…');
    const photo=await window.ReceiptImage.prepare(file);
-   const options={preferredCurrency:state.preferences.defaultCurrency||'EUR'};
+   const options={preferredCurrency:state.preferences.defaultCurrency||'EUR',knownMerchants:[...new Set([...state.personal,...state.events.flatMap(e=>e.expenses||[])].map(x=>String(x.merchant||'').trim()).filter(Boolean))]};
    const status=message=>{if(form.dataset.receiptScanRun===runId)receiptOcrStatus(form,message)};
    const {parsed,readings,engine}=await readReceipt(photo,options,form,status,runId);
    if(form.dataset.receiptScanRun!==runId)return;
